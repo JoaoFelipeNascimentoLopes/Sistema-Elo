@@ -374,7 +374,7 @@ $acoesAuditoriaLabels = [
                 </section>
 
                 <section class="grid items-start gap-4 xl:grid-cols-3">
-                    <div class="space-y-4 xl:col-span-2">
+                    <div class="min-w-0 space-y-4 xl:col-span-2">
                         <article class="rounded-2xl border border-slate-100 bg-white p-5 shadow-sm">
                             <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
                                 <div class="flex flex-wrap items-center gap-2">
@@ -491,14 +491,14 @@ $acoesAuditoriaLabels = [
                         </article>
 
                         <article class="rounded-2xl border border-slate-100 bg-white p-5 shadow-sm">
-                            <div class="mb-4 flex items-center justify-between gap-3">
+                            <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
                                 <h2 class="flex items-center gap-2 font-bold text-slate-900">
                                     <i class="ph ph-push-pin text-lg text-elo-teal" aria-hidden="true"></i>
                                     Mural do Plantão e Pendências
                                 </h2>
                             <?php if ($podeVerPlantao): ?>
                                 <a href="<?php echo appEscape(appTabUrl($baseUrl . '/pages/geral/movimentacoes/livro-plantao.php')); ?>"
-                                   class="text-xs font-semibold text-teal-700 hover:text-teal-900">
+                                   class="shrink-0 text-xs font-semibold text-teal-700 hover:text-teal-900">
                                     Abrir livro completo
                                 </a>
                             <?php endif; ?>
@@ -550,13 +550,13 @@ $acoesAuditoriaLabels = [
 
                         <?php if ($podeVerAuditoria): ?>
                             <article class="rounded-2xl border border-slate-100 bg-white p-5 shadow-sm">
-                                <div class="mb-4 flex items-center justify-between gap-3">
+                                <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
                                     <h2 class="flex items-center gap-2 font-bold text-slate-900">
                                         <i class="ph ph-clock-counter-clockwise text-lg text-elo-teal" aria-hidden="true"></i>
                                         Atividade Recente do Sistema
                                     </h2>
                                     <a href="<?php echo appEscape(appTabUrl($baseUrl . '/pages/geral/movimentacoes/log-auditoria.php')); ?>"
-                                       class="text-xs font-semibold text-teal-700 hover:text-teal-900">
+                                       class="shrink-0 text-xs font-semibold text-teal-700 hover:text-teal-900">
                                         Ver log completo
                                     </a>
                                 </div>
@@ -569,17 +569,17 @@ $acoesAuditoriaLabels = [
                                             $acaoMeta = $acoesAuditoriaLabels[$ev['acao']] ?? ['label' => $ev['acao'], 'classe' => 'bg-slate-100 text-slate-700'];
                                             $atorTexto = $ev['nomeUsuario'] !== null ? $ev['nomeUsuario'] : ($ev['loginInformado'] ?? 'Sistema');
                                             ?>
-                                            <div class="flex flex-wrap items-center justify-between gap-2 py-2.5 text-sm">
+                                            <div class="flex flex-col justify-between gap-1 py-2.5 text-sm sm:flex-row sm:items-center sm:gap-2">
                                                 <div class="min-w-0 flex-1">
-                                                    <div class="flex items-center gap-2">
-                                                        <span class="rounded-full px-2 py-0.5 text-[11px] font-semibold <?php echo $acaoMeta['classe']; ?>">
+                                                    <div class="flex min-w-0 items-center gap-2">
+                                                        <span class="shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold <?php echo $acaoMeta['classe']; ?>">
                                                             <?php echo appEscape($acaoMeta['label']); ?>
                                                         </span>
-                                                        <span class="truncate font-medium text-slate-800" data-preserve-case><?php echo appEscape((string) $ev['descricao']); ?></span>
+                                                        <span class="min-w-0 truncate font-medium text-slate-800" data-preserve-case><?php echo appEscape((string) $ev['descricao']); ?></span>
                                                     </div>
-                                                    <p class="mt-0.5 text-xs text-slate-500" data-preserve-case><?php echo appEscape((string) $atorTexto); ?></p>
+                                                    <p class="mt-0.5 truncate text-xs text-slate-500" data-preserve-case><?php echo appEscape((string) $atorTexto); ?></p>
                                                 </div>
-                                                <span class="whitespace-nowrap text-xs text-slate-400" data-preserve-case>
+                                                <span class="shrink-0 whitespace-nowrap text-xs text-slate-400" data-preserve-case>
                                                     <?php echo appEscape(date('d/m/Y H:i', strtotime((string) $ev['dataHora']))); ?>
                                                 </span>
                                             </div>
@@ -590,7 +590,7 @@ $acoesAuditoriaLabels = [
                         <?php endif; ?>
                     </div>
 
-                    <div class="space-y-4">
+                    <div class="min-w-0 space-y-4">
                         <article class="rounded-2xl border border-slate-100 bg-white p-5 shadow-sm">
                             <div class="flex items-center justify-between gap-2">
                                 <h2 class="flex items-center gap-1.5 font-bold text-slate-900">

@@ -460,7 +460,7 @@ if ($reportGenerated && !$errors) {
                 <h1><?php echo appEscape($reportConfig['title']); ?></h1>
                 <p>Gerado em <?php echo appEscape(date('d/m/Y H:i')); ?> · <?php echo count($reportRows); ?> <?php echo appEscape($reportConfig['plural']); ?></p>
             </header>
-            <?php $renderTable(); ?>
+            <div class="report-table-wrap"><?php $renderTable(); ?></div>
         </main>
         <script src="<?php echo appEscape($baseUrl . '/assets/js/usuarios-por-perfis.js?v=' . filemtime(__DIR__ . '/../../assets/js/usuarios-por-perfis.js')); ?>"></script>
     </body>
@@ -485,9 +485,9 @@ if ($reportGenerated && !$errors) {
 </head>
 <body class="flex h-screen flex-col overflow-hidden bg-gray-100 font-sans">
     <?php include $reportNavbar; ?>
-    <div class="flex flex-1 overflow-hidden">
+    <div class="flex min-h-0 flex-1 overflow-hidden">
         <?php include $reportSidebar; ?>
-        <main class="flex-1 overflow-y-auto bg-gray-50 p-4 md:p-6">
+        <main class="min-w-0 flex-1 overflow-y-auto bg-gray-50 p-4 md:p-6">
             <div data-report-page-header class="mb-5 flex flex-wrap items-center justify-between gap-3">
                 <div>
                     <h1 class="text-2xl font-bold text-gray-800"><?php echo appEscape($reportConfig['pageTitle']); ?></h1>

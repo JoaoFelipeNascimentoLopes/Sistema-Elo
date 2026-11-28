@@ -654,7 +654,7 @@ $diaInicialSelecionado = ($hojeIso >= $mesInicio->format('Y-m-d') && $hojeIso <=
                                                         </span>
                                                         <button type="button" data-day-add="<?php echo appEscape($iso); ?>"
                                                                 title="Agendar em <?php echo appEscape($diaObj->format('d/m/Y')); ?>"
-                                                                class="no-print inline-flex h-5 w-5 items-center justify-center rounded border border-slate-200 bg-white text-slate-400 opacity-0 transition hover:border-elo-teal hover:bg-elo-teal hover:text-white group-hover:opacity-100">
+                                                                class="no-print inline-flex h-6 w-6 items-center justify-center rounded border border-slate-200 bg-white text-slate-500 opacity-100 transition hover:border-elo-teal hover:bg-elo-teal hover:text-white lg:h-5 lg:w-5 lg:text-slate-400 lg:opacity-0 lg:group-hover:opacity-100">
                                                             <i class="ph ph-plus text-xs" aria-hidden="true"></i>
                                                         </button>
                                                     </div>

@@ -1,0 +1,138 @@
+/* Responsividade Global — Sistema Elo (PC, Tablet e Celular)
+ * Carregado automaticamente via components/personal-settings-modal.php em todos os módulos.
+ * Restrito a @media screen para nunca interferir em impressões, crachás, etiquetas ou PDFs.
+ */
+@media screen {
+    html, body {
+        max-width: 100%;
+    }
+
+    /* Usa 100dvh para que a barra de endereço móvel (iOS/Android) nunca corte o rodapé do main */
+    body.h-screen {
+        height: 100vh;
+        height: 100dvh;
+    }
+
+    /* Garante que o container principal nunca estoure horizontalmente nem verticalmente dentro do flex */
+    body.h-screen > div {
+        min-height: 0;
+    }
+    body.h-screen > div > main {
+        min-width: 0;
+        overflow-x: hidden;
+        -webkit-overflow-scrolling: touch;
+    }
+
+    /* Corrige o comportamento padrão do CSS Grid (min-width: auto) que fazia cards/colunas com .truncate estourarem a largura no celular */
+    main .grid > *,
+    main article,
+    main section {
+        min-width: 0;
+        max-width: 100%;
+    }
+
+    /* Rolagem suave por toque em todas as tabelas e grades roláveis */
+    .overflow-x-auto {
+        max-width: 100%;
+        -webkit-overflow-scrolling: touch;
+        overscroll-behavior-x: contain;
+    }
+
+    /* Evita quebra feia em abas horizontais no celular */
+    [role="tablist"] {
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        scrollbar-width: none;
+    }
+    [role="tablist"]::-webkit-scrollbar {
+        display: none;
+    }
+    [role="tablist"] > button,
+    [role="tablist"] > a {
+        flex-shrink: 0;
+        white-space: nowrap;
+    }
+
+    /* Drawer lateral aberto em telas menores que lg (1024px) */
+    @media (max-width: 1023px) {
+        aside[data-sidebar][data-mobile-open="true"] {
+            transform: translateX(0) !important;
+        }
+        body.mobile-sidebar-open {
+            overflow: hidden;
+        }
+    }
+
+    /* Ajustes específicos para Celular (< 768px) */
+    @media (max-width: 767px) {
+        main article.p-5,
+        main section.p-5,
+        main section.p-6 {
+            padding: 1rem;
+        }
+
+        main h1 {
+            font-size: 1.35rem !important;
+            line-height: 1.25 !important;
+        }
+
+        main h2 {
+            font-size: 1.05rem;
+        }
+
+        /* Previne zoom automático incômodo do Safari iOS ao focar inputs */
+        main input:not([type="checkbox"]):not([type="radio"]):not([type="color"]),
+        main select,
+        main textarea,
+        [role="dialog"] input:not([type="checkbox"]):not([type="radio"]):not([type="color"]),
+        [role="dialog"] select,
+        [role="dialog"] textarea {
+            font-size: 16px;
+        }
+
+        /* Garante que qualquer modal caiba na tela do celular com rolagem interna */
+        [role="dialog"] > div,
+        #modulosModal > div,
+        #configuracoesModal > div,
+        #alterarSenhaModal > div,
+        #temaSistemaModal > div,
+        #informacoesInstituicaoModal > div,
+        #trocaObrigatoriaSenhaModal > div {
+            max-height: 92dvh;
+            max-width: calc(100vw - 1.25rem);
+            overflow-y: auto;
+        }
+
+        /* Iframes em modais (documentos, prontuário, termos, etiquetas) com altura confortável no celular */
+        [role="dialog"] iframe {
+            max-height: 62dvh;
+        }
+
+        /* Paginação global das tabelas empilhada e fácil de tocar no celular */
+        [data-table-pagination] {
+            flex-direction: column;
+            align-items: stretch !important;
+            gap: 0.65rem !important;
+        }
+        [data-table-pagination] > nav {
+            justify-content: center;
+        }
+        [data-table-pagination] button {
+            min-height: 34px;
+            min-width: 34px !important;
+        }
+
+        /* Campos de pesquisa dentro de cabeçalhos de tabela ocupam 100% da largura no celular */
+        input[data-filter-input] {
+            width: 100%;
+            min-width: 0;
+        }
+
+        /* Toasts ajustados para não encostar nas bordas em telas estreitas */
+        [data-toast] {
+            left: 0.75rem !important;
+            right: 0.75rem !important;
+            max-width: none !important;
+        }
+    }
+}

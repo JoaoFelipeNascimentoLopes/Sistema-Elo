@@ -2,16 +2,22 @@
 $temaAtualUsuario = (isset($usuarioAtual['tema']) && $usuarioAtual['tema'] === 'escuro') ? 'escuro' : 'claro';
 $themeCssPath = __DIR__ . '/../assets/css/theme-dark.css';
 $themeCssVer = is_file($themeCssPath) ? (string) filemtime($themeCssPath) : '1';
+$respCssPath = __DIR__ . '/../assets/css/responsive.css';
+$respCssVer = is_file($respCssPath) ? (string) filemtime($respCssPath) : '1';
 ?>
+<link rel="stylesheet" href="<?php echo appEscape($baseUrl . '/assets/css/responsive.css?v=' . $respCssVer); ?>">
 <link rel="stylesheet" href="<?php echo appEscape($baseUrl . '/assets/css/theme-dark.css?v=' . $themeCssVer); ?>">
 <script>document.documentElement.dataset.theme = <?php echo json_encode($temaAtualUsuario, JSON_THROW_ON_ERROR); ?>;</script>
 
-<div id="configuracoesModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 flex">
-    <div class="relative w-[450px] max-w-[95%] rounded-xl bg-white p-6 shadow-2xl">
+<div id="configuracoesModal" class="fixed inset-0 z-50 hidden flex items-center justify-center bg-black/50 p-3 sm:p-4">
+    <div class="relative w-[450px] max-w-full rounded-xl bg-white p-5 shadow-2xl sm:p-6">
         <button type="button" data-modal-toggle="configuracoesModal" class="absolute right-4 top-4 text-gray-400 transition-colors hover:text-gray-700" aria-label="Fechar">
             <i class="ph ph-x text-2xl"></i>
         </button>
-        <h2 class="mb-5 text-xl font-semibold text-gray-800">Configurações Pessoais</h2>
+        <h2 class="mb-1 pr-8 text-xl font-semibold text-gray-800">Configurações Pessoais</h2>
+        <?php if (!empty($usuarioAtual['nomeCompleto'])): ?>
+            <p class="mb-4 text-xs font-medium text-elo-teal"><?php echo appEscape((string) $usuarioAtual['nomeCompleto']); ?></p>
+        <?php endif; ?>
         <p class="mb-4 text-sm text-gray-600">Acesse aqui as opções pessoais da sua conta.</p>
         <button type="button" data-modal-toggle="alterarSenhaModal" class="flex w-full items-center gap-3 rounded-lg border p-4 text-left text-gray-700 transition-colors hover:border-elo-green hover:bg-elo-green/10 hover:text-elo-teal">
             <i class="ph ph-lock-key text-2xl" aria-hidden="true"></i>

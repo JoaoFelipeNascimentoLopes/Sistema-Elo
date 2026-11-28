@@ -643,7 +643,7 @@ $podeEmitirCracha = appCanAccess('geral.cadastros/colaboradores', $usuarioAtual)
                 <!-- Área principal: Dock lateral + Mapa -->
                 <div class="schedule-layout grid gap-4 lg:grid-cols-[270px_minmax(0,1fr)]">
                     <!-- Dock da Equipe -->
-                    <aside class="no-print flex flex-col rounded-2xl border border-gray-200 bg-white shadow-sm lg:max-h-[calc(100vh-245px)]">
+                    <aside class="no-print flex max-h-64 flex-col rounded-2xl border border-gray-200 bg-white shadow-sm lg:max-h-[calc(100vh-245px)]">
                         <div class="border-b border-gray-100 p-3.5">
                             <div class="flex items-center justify-between gap-2">
                                 <h2 class="flex items-center gap-1.5 text-sm font-bold text-slate-800">

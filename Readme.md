@@ -44,7 +44,7 @@ O **Sistema Elo** é uma aplicação web desenvolvida para centralizar e organiz
   - Política de senha forte (mínimo de 8 caracteres com letra maiúscula, minúscula, número e caractere especial).
   - Suporte a bloqueio de conta, ativação/inativação e troca obrigatória de senha no acesso.
 - **Permissões granulares (RBAC):** controle de acesso por módulo e por tela armazenado em JSON (`tbPerfilAcesso`), com perfil protegido de **Administração Global**.
-- **Navegação inteligente:** menu lateral gerado dinamicamente conforme as permissões do perfil, com busca em tempo real (sem distinção de acentos).
+- **Navegação inteligente e responsiva (PC, tablet e celular):** barra superior unificada (`components/module-navbar.php`) e menu lateral dinâmico (`components/module-sidebar.php`) com busca em tempo real (sem distinção de acentos), destaque da tela ativa e modo **gaveta lateral retrátil (*drawer*)** para tablets e smartphones, além de folha de responsividade global (`assets/css/responsive.css`) com suporte a `100dvh`, rolagem suave em tabelas, modais adaptáveis e redirecionamento automático na raiz (`index.php`).
 - **Pesquisa e paginação global:** todas as abas de pesquisa dos CRUDs contam com filtro instantâneo e barra de paginação configurável (`10`, `25`, `50` ou `100` registros por página), além de comboboxes com autocomplete AJAX nas seleções de alto volume.
 - **Auditoria global automática:** além dos carimbos de criação e alteração em cada cadastro/movimentação, o sistema possui um motor de **auditoria centralizada** (`tbLogAuditoria` + espelhamento em `.log`) que captura automaticamente eventos de segurança, criações, edições, exclusões e exportações em PDF de **todos os módulos atuais e futuros**.
 - **Configurações Pessoais, Instituição e Tema (Engrenagem):** menu global presente em todas as barras superiores com **Alterar Senha**, **Informações da Instituição** (CNPJ, razão social, nome fantasia, contato e endereço via ViaCEP, usados em crachás e recibos) e **Aparência e Tema** (**Tema Claro** e **Tema Escuro** salvos individualmente por login, sem flash na navegação e com proteção automática para impressão e crachás).
@@ -165,11 +165,11 @@ A pasta `docs/` organiza os manuais de uso e materiais de apoio por módulo do s
 ```text
 Sistema_Elo/
 ├── assets/
-│   ├── css/                  # Folhas de estilo específicas e Tema Escuro global (theme-dark.css)
+│   ├── css/                  # Folhas de estilo específicas, responsividade global (responsive.css) e Tema Escuro global (theme-dark.css)
 │   ├── imgs/                 # Logotipo e imagens estáticas
-│   └── js/                   # Scripts de interface, sessões por aba, paginação global, tema, combobox e Tailwind config
+│   └── js/                   # Scripts de interface, sessões por aba, drawer móvel, paginação global, tema, combobox e Tailwind config
 ├── auth/                     # Login, logout, troca de senha, tema por login, RBAC, auditoria global (.log/retenção) e entrega segura de fotos e documentos
-├── components/               # Navbars, sidebars modulares, toasts, modais e motor de relatórios
+├── components/               # Navbar e sidebar unificados responsivos, toasts, modais e motor de relatórios
 ├── db/
 │   ├── migrations/           # Scripts SQL incrementais de evolução do banco
 │   ├── conexao.php           # Configuração da conexão PDO com MySQL/MariaDB
@@ -192,5 +192,6 @@ Sistema_Elo/
 │   └── informacoes-instituicao.php
 ├── uploads/                  # Armazenamento privado local de fotos e documentos institucionais (ignorado no Git)
 ├── composer.json             # Dependências PHP (dompdf/dompdf)
+├── index.php                 # Ponto de entrada na raiz (redirecionamento automático para login ou tela inicial)
 └── Readme.md
 ```

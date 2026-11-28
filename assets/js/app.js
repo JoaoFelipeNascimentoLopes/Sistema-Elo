@@ -1125,10 +1125,45 @@ runWhenReady(() => {
             if (emptyMessage) emptyMessage.classList.toggle('hidden', !term || visiblePages > 0);
         });
 
+        const backdrop = document.querySelector('[data-sidebar-backdrop]');
+        const openTriggers = Array.from(document.querySelectorAll('[data-mobile-sidebar-toggle]'));
+        const closeTriggers = Array.from(sidebar.querySelectorAll('[data-mobile-sidebar-close]'));
+        const desktopMq = window.matchMedia('(min-width: 1024px)');
+
+        const setMobileSidebarOpen = (open) => {
+            const shouldOpen = Boolean(open) && !desktopMq.matches;
+            sidebar.dataset.mobileOpen = shouldOpen ? 'true' : 'false';
+            sidebar.classList.toggle('translate-x-0', shouldOpen);
+            sidebar.classList.toggle('-translate-x-full', !shouldOpen);
+            backdrop?.classList.toggle('hidden', !shouldOpen);
+            document.body.classList.toggle('mobile-sidebar-open', shouldOpen);
+            openTriggers.forEach((btn) => btn.setAttribute('aria-expanded', String(shouldOpen)));
+        };
+
+        openTriggers.forEach((btn) => {
+            btn.addEventListener('click', () => {
+                setMobileSidebarOpen(sidebar.dataset.mobileOpen !== 'true');
+            });
+        });
+        closeTriggers.forEach((btn) => btn.addEventListener('click', () => setMobileSidebarOpen(false)));
+        backdrop?.addEventListener('click', () => setMobileSidebarOpen(false));
+        document.addEventListener('keydown', (event) => {
+            if (event.key === 'Escape' && sidebar.dataset.mobileOpen === 'true') {
+                setMobileSidebarOpen(false);
+            }
+        });
+        if (typeof desktopMq.addEventListener === 'function') {
+            desktopMq.addEventListener('change', (event) => {
+                if (event.matches) setMobileSidebarOpen(false);
+            });
+        }
+
         sidebar.addEventListener('click', (event) => {
             const link = event.target.closest('a');
-            if (link && link.origin === window.location.origin && link.pathname === window.location.pathname) {
+            if (!link) return;
+            if (link.origin === window.location.origin && link.pathname === window.location.pathname) {
                 event.preventDefault();
+                setMobileSidebarOpen(false);
             }
         });
     });
