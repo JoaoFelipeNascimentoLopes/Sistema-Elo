@@ -1,7 +1,19 @@
 <?php
 require_once __DIR__ . '/../../../auth/access.php';
 require_once __DIR__ . '/../../../auth/acolhido-fotos.php';
+require_once __DIR__ . '/../../../auth/acolhido-documentos.php';
 $usuarioAtual = appRequirePage('gestao-acolhidos.cadastros/acolhidos');
+$tiposDocumentoAcolhido = [
+    'RG / Identidade',
+    'CPF',
+    'Certidão de Nascimento',
+    'Cartão SUS',
+    'Guia de Acolhimento',
+    'Ofício / Decisão Judicial',
+    'Laudo / Receita Médica',
+    'Histórico Escolar',
+    'Outros',
+];
 $pdo = appPdo();
 $baseUrl = appBaseUrl();
 $erro = '';
@@ -23,8 +35,10 @@ $dadosFicha = [
 ];
 $formAcolhidoFoiEnviado = false;
 $formFichaFoiEnviado = false;
+$formDocumentoFoiEnviado = false;
 $podeGerenciarFicha = false;
 $fotoNovaRelativa = null;
+$documentoNovoRelativo = null;
 
 $textoPost = static function (string $campo): string {
     $valor = $_POST[$campo] ?? '';
@@ -98,6 +112,177 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     appValidateCsrf();
     $acaoInput = $_POST['acao'] ?? '';
     $acao = is_scalar($acaoInput) ? (string) $acaoInput : '';
+
+    if ($acao === 'buscarLinhaDoTempo') {
+        header('Content-Type: application/json; charset=UTF-8');
+        $idTimeline = filter_var($textoPost('idAcolhido'), FILTER_VALIDATE_INT);
+        if (!$idTimeline || $idTimeline < 1) {
+            http_response_code(400);
+            echo json_encode(['ok' => false, 'message' => 'Acolhido inválido.'], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+        try {
+            $stmtAc = $pdo->prepare(
+                'SELECT idAcolhido, nomeCompleto, dataNascimento, caminhoFoto
+                 FROM tbAcolhido WHERE idAcolhido = :id LIMIT 1'
+            );
+            $stmtAc->execute(['id' => $idTimeline]);
+            $acRow = $stmtAc->fetch(PDO::FETCH_ASSOC);
+            if (!$acRow) {
+                http_response_code(404);
+                echo json_encode(['ok' => false, 'message' => 'Acolhido não encontrado.'], JSON_UNESCAPED_UNICODE);
+                exit;
+            }
+
+            $formatarDuracao = static function (int $dias): string {
+                if ($dias <= 0) {
+                    return 'Menos de 1 dia';
+                }
+                if ($dias === 1) {
+                    return '1 dia';
+                }
+                if ($dias < 30) {
+                    return $dias . ' dias';
+                }
+                $anos = intdiv($dias, 365);
+                $restoAnos = $dias % 365;
+                $meses = intdiv($restoAnos, 30);
+                $d = $restoAnos % 30;
+                $partes = [];
+                if ($anos > 0) {
+                    $partes[] = $anos . ($anos === 1 ? ' ano' : ' anos');
+                }
+                if ($meses > 0) {
+                    $partes[] = $meses . ($meses === 1 ? ' mês' : ' meses');
+                }
+                if ($d > 0) {
+                    $partes[] = $d . ($d === 1 ? ' dia' : ' dias');
+                }
+                return implode(' e ', $partes) . ' (' . $dias . ' dias)';
+            };
+            $contarJson = static function (?string $raw): int {
+                if (!is_string($raw) || trim($raw) === '') {
+                    return 0;
+                }
+                try {
+                    $arr = json_decode($raw, true, 512, JSON_THROW_ON_ERROR);
+                    return is_array($arr) ? count($arr) : 0;
+                } catch (Throwable) {
+                    return 0;
+                }
+            };
+
+            $stmtAdm = $pdo->prepare(
+                'SELECT a.*, u.nomeCompleto AS criadoPor
+                 FROM tbAcolhimento a
+                 INNER JOIN tbUsuario u ON u.idUsuario = a.idUsuarioCriacao
+                 WHERE a.idAcolhido = :id
+                 ORDER BY a.dataEntrada DESC, a.idAcolhimento DESC'
+            );
+            $stmtAdm->execute(['id' => $idTimeline]);
+            $admRows = $stmtAdm->fetchAll(PDO::FETCH_ASSOC);
+
+            $leitosPorAdm = [];
+            $leitoAtualTexto = null;
+            if ($admRows) {
+                $stmtLeitos = $pdo->prepare(
+                    'SELECT h.idAcolhimento, h.blocoSnapshot, h.quartoSnapshot, h.leitoSnapshot,
+                            h.inicioEm, h.fimEm, h.observacoes
+                     FROM tbAcomodacaoAcolhido h
+                     INNER JOIN tbAcolhimento a ON a.idAcolhimento = h.idAcolhimento
+                     WHERE a.idAcolhido = :id
+                     ORDER BY h.inicioEm ASC, h.idAcomodacao ASC'
+                );
+                $stmtLeitos->execute(['id' => $idTimeline]);
+                foreach ($stmtLeitos->fetchAll(PDO::FETCH_ASSOC) as $lRow) {
+                    $admId = (int) $lRow['idAcolhimento'];
+                    $local = $lRow['blocoSnapshot'] . ' › Quarto ' . $lRow['quartoSnapshot'] . ' › Leito ' . $lRow['leitoSnapshot'];
+                    if ($lRow['fimEm'] === null) {
+                        $leitoAtualTexto = $local;
+                    }
+                    $leitosPorAdm[$admId][] = [
+                        'local' => $local,
+                        'inicio' => date('d/m/Y H:i', strtotime((string) $lRow['inicioEm'])),
+                        'fim' => $lRow['fimEm'] !== null ? date('d/m/Y H:i', strtotime((string) $lRow['fimEm'])) : 'Atual',
+                        'atual' => $lRow['fimEm'] === null,
+                        'observacoes' => (string) ($lRow['observacoes'] ?? ''),
+                    ];
+                }
+            }
+
+            $podeAcolhimento = appCanAccess('gestao-acolhidos.movimentacoes/acolhimento', $usuarioAtual);
+            $totalDiasAcumulados = 0;
+            $ativoAgora = false;
+            $itensTimeline = [];
+            foreach ($admRows as $adm) {
+                $admId = (int) $adm['idAcolhimento'];
+                $emAndamento = $adm['dataSaida'] === null;
+                if ($emAndamento) {
+                    $ativoAgora = true;
+                }
+                $dIn = new DateTimeImmutable((string) $adm['dataEntrada']);
+                $dOut = $emAndamento ? new DateTimeImmutable('today') : new DateTimeImmutable((string) $adm['dataSaida']);
+                $dias = $dOut >= $dIn ? (int) $dIn->diff($dOut)->days : 0;
+                $totalDiasAcumulados += $dias;
+                $itensTimeline[] = [
+                    'id' => $admId,
+                    'dataEntrada' => $dIn->format('d/m/Y'),
+                    'dataSaida' => $emAndamento ? null : $dOut->format('d/m/Y'),
+                    'emAndamento' => $emAndamento,
+                    'dias' => $dias,
+                    'tempoTexto' => $formatarDuracao($dias),
+                    'motivoEntrada' => (string) $adm['motivoEntrada'],
+                    'motivoSaida' => (string) ($adm['motivoSaida'] ?? ''),
+                    'responsavelJudicial' => (string) ($adm['responsavelJudicial'] ?? ''),
+                    'processoJudicial' => (string) ($adm['processoJudicial'] ?? ''),
+                    'qtdEntrada' => $contarJson((string) $adm['inventarioPertences']),
+                    'qtdSaida' => $adm['inventarioSaida'] !== null ? $contarJson((string) $adm['inventarioSaida']) : null,
+                    'criadoPor' => (string) $adm['criadoPor'],
+                    'leitos' => $leitosPorAdm[$admId] ?? [],
+                    'termoEntradaUrl' => $podeAcolhimento ? appTabUrl($baseUrl . '/pages/gestao-acolhidos/movimentacoes/termo-acolhimento.php?id=' . $admId . '&tipo=entrada') : null,
+                    'termoEntradaDl' => $podeAcolhimento ? appTabUrl($baseUrl . '/pages/gestao-acolhidos/movimentacoes/termo-acolhimento.php?id=' . $admId . '&tipo=entrada&download=1') : null,
+                    'termoSaidaUrl' => ($podeAcolhimento && !$emAndamento) ? appTabUrl($baseUrl . '/pages/gestao-acolhidos/movimentacoes/termo-acolhimento.php?id=' . $admId . '&tipo=desligamento') : null,
+                    'termoSaidaDl' => ($podeAcolhimento && !$emAndamento) ? appTabUrl($baseUrl . '/pages/gestao-acolhidos/movimentacoes/termo-acolhimento.php?id=' . $admId . '&tipo=desligamento&download=1') : null,
+                    'editarUrl' => $podeAcolhimento ? appTabUrl($baseUrl . '/pages/gestao-acolhidos/movimentacoes/acolhimento.php?editar=' . $admId . '#manutencao') : null,
+                ];
+            }
+
+            $totalFichas = (int) $pdo->query('SELECT COUNT(*) FROM tbFichaMedica WHERE idAcolhido = ' . (int) $idTimeline)->fetchColumn();
+            $totalDocs = 0;
+            try {
+                $totalDocs = (int) $pdo->query('SELECT COUNT(*) FROM tbDocumentoAcolhido WHERE idAcolhido = ' . (int) $idTimeline)->fetchColumn();
+            } catch (Throwable) {
+            }
+            $nasc = new DateTimeImmutable((string) $acRow['dataNascimento']);
+            $idade = $nasc->diff(new DateTimeImmutable('today'))->y;
+
+            echo json_encode([
+                'ok' => true,
+                'acolhido' => [
+                    'id' => (int) $acRow['idAcolhido'],
+                    'nome' => (string) $acRow['nomeCompleto'],
+                    'nascimento' => $nasc->format('d/m/Y'),
+                    'idade' => $idade,
+                    'fotoUrl' => !empty($acRow['caminhoFoto']) ? appTabUrl($baseUrl . '/auth/acolhido-foto.php?id=' . (int) $acRow['idAcolhido']) : null,
+                ],
+                'resumo' => [
+                    'totalAcolhimentos' => count($itensTimeline),
+                    'totalDiasAcumulados' => $totalDiasAcumulados,
+                    'tempoAcumuladoTexto' => count($itensTimeline) > 0 ? $formatarDuracao($totalDiasAcumulados) : '0 dias',
+                    'ativoAgora' => $ativoAgora,
+                    'leitoAtual' => $leitoAtualTexto,
+                    'totalFichas' => $totalFichas,
+                    'totalDocumentos' => $totalDocs,
+                ],
+                'acolhimentos' => $itensTimeline,
+            ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        } catch (Throwable $e) {
+            error_log('Falha ao carregar linha do tempo do acolhido: ' . $e->getMessage());
+            http_response_code(500);
+            echo json_encode(['ok' => false, 'message' => 'Não foi possível carregar a linha do tempo.'], JSON_UNESCAPED_UNICODE);
+        }
+        exit;
+    }
 
     try {
         if ($acao === 'salvarAcolhido') {
@@ -341,6 +526,110 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             exit;
         }
 
+        if ($acao === 'salvarDocumentoAcolhido') {
+            $formDocumentoFoiEnviado = true;
+            $idAcolhidoDoc = filter_var($textoPost('idAcolhido'), FILTER_VALIDATE_INT);
+            $tipoDocumento = $textoPost('tipoDocumento');
+            $tituloDoc = $textoPost('tituloDocumento');
+            $numeroDoc = $textoPost('numeroDocumento');
+            $dataDoc = $textoPost('dataDocumento');
+            $obsDoc = $textoPost('observacoesDocumento');
+            $uploadDoc = $_FILES['arquivoDocumento'] ?? null;
+
+            if (!$idAcolhidoDoc || $idAcolhidoDoc < 1 || $idEdicao === false || (int) $idAcolhidoDoc !== $idEdicao) {
+                throw new InvalidArgumentException('Abra o cadastro do acolhido pela opção Editar antes de anexar documentos.');
+            }
+            if (!in_array($tipoDocumento, $tiposDocumentoAcolhido, true)
+                || $tituloDoc === '' || mb_strlen($tituloDoc, 'UTF-8') > 150
+                || mb_strlen($numeroDoc, 'UTF-8') > 80
+                || ($dataDoc !== '' && !$validarData($dataDoc))
+                || mb_strlen($obsDoc, 'UTF-8') > 500
+                || !is_array($uploadDoc) || ($uploadDoc['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE) {
+                throw new InvalidArgumentException('Preencha tipo, título e selecione um arquivo válido (PDF, JPG, PNG ou WebP até 10 MB).');
+            }
+
+            $chkAcolhido = $pdo->prepare('SELECT nomeCompleto FROM tbAcolhido WHERE idAcolhido = :id LIMIT 1');
+            $chkAcolhido->execute(['id' => $idEdicao]);
+            $nomeAcolhidoDoc = $chkAcolhido->fetchColumn();
+            if ($nomeAcolhidoDoc === false) {
+                throw new InvalidArgumentException('Acolhido não encontrado.');
+            }
+
+            $salvoDoc = appValidarUploadDocumentoAcolhido($uploadDoc);
+            $documentoNovoRelativo = $salvoDoc['caminho'];
+            $insDoc = $pdo->prepare(
+                'INSERT INTO tbDocumentoAcolhido
+                    (idAcolhido, tipoDocumento, titulo, numeroDocumento, dataDocumento,
+                     caminhoArquivo, nomeOriginalArquivo, observacoes, idUsuarioCriacao)
+                 VALUES
+                    (:idAcolhido, :tipoDocumento, :titulo, :numeroDocumento, :dataDocumento,
+                     :caminhoArquivo, :nomeOriginalArquivo, :observacoes, :idUsuarioCriacao)'
+            );
+            $insDoc->execute([
+                'idAcolhido' => $idEdicao,
+                'tipoDocumento' => $tipoDocumento,
+                'titulo' => $tituloDoc,
+                'numeroDocumento' => $numeroDoc !== '' ? $numeroDoc : null,
+                'dataDocumento' => $dataDoc !== '' ? $dataDoc : null,
+                'caminhoArquivo' => $salvoDoc['caminho'],
+                'nomeOriginalArquivo' => $salvoDoc['nomeOriginal'],
+                'observacoes' => $obsDoc !== '' ? $obsDoc : null,
+                'idUsuarioCriacao' => (int) $usuarioAtual['idUsuario'],
+            ]);
+            $idNovoDoc = (int) $pdo->lastInsertId();
+            $documentoNovoRelativo = null;
+            appRegistrarAuditoria(
+                'gestao-acolhidos',
+                'criar',
+                'Documento pessoal anexado ao acolhido ' . (string) $nomeAcolhidoDoc . ': ' . $tituloDoc . ' (' . $tipoDocumento . ').',
+                'tbDocumentoAcolhido',
+                $idNovoDoc,
+                ['idAcolhido' => $idEdicao, 'tipo' => $tipoDocumento, 'arquivo' => $salvoDoc['nomeOriginal']],
+                $usuarioAtual
+            );
+            header('Location: ' . appTabUrl(
+                'acolhidos.php?resultado=documento-salvo&editar=' . $idEdicao . '&subaba=documentos#manutencao'
+            ));
+            exit;
+        }
+
+        if ($acao === 'excluirDocumentoAcolhido') {
+            $formDocumentoFoiEnviado = true;
+            $idDoc = filter_var($textoPost('idDocumentoAcolhido'), FILTER_VALIDATE_INT);
+            if (!$idDoc || $idDoc < 1 || $idEdicao === false || $idEdicao < 1) {
+                throw new InvalidArgumentException('Documento inválido.');
+            }
+            $buscaDoc = $pdo->prepare(
+                'SELECT idDocumentoAcolhido, idAcolhido, titulo, tipoDocumento, caminhoArquivo
+                 FROM tbDocumentoAcolhido WHERE idDocumentoAcolhido = :id LIMIT 1'
+            );
+            $buscaDoc->execute(['id' => $idDoc]);
+            $docRow = $buscaDoc->fetch(PDO::FETCH_ASSOC);
+            if (!$docRow || (int) $docRow['idAcolhido'] !== $idEdicao) {
+                throw new InvalidArgumentException('Documento não encontrado para este acolhido.');
+            }
+            $delDoc = $pdo->prepare('DELETE FROM tbDocumentoAcolhido WHERE idDocumentoAcolhido = :id');
+            $delDoc->execute(['id' => $idDoc]);
+            try {
+                appRemoverDocumentoAcolhido((string) $docRow['caminhoArquivo']);
+            } catch (Throwable $fileErr) {
+                error_log($fileErr->getMessage());
+            }
+            appRegistrarAuditoria(
+                'gestao-acolhidos',
+                'excluir',
+                'Documento pessoal removido do acolhido #' . $idEdicao . ': ' . (string) $docRow['titulo'] . ' (' . (string) $docRow['tipoDocumento'] . ').',
+                'tbDocumentoAcolhido',
+                $idDoc,
+                ['idAcolhido' => $idEdicao],
+                $usuarioAtual
+            );
+            header('Location: ' . appTabUrl(
+                'acolhidos.php?resultado=documento-excluido&editar=' . $idEdicao . '&subaba=documentos#manutencao'
+            ));
+            exit;
+        }
+
         if ($acao === 'excluirAcolhido') {
             $id = filter_var($textoPost('idAcolhido'), FILTER_VALIDATE_INT);
             if (!$id || $id < 1) {
@@ -409,6 +698,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($fotoNovaRelativa !== null) {
             appRemoverFotoAcolhido($fotoNovaRelativa);
             $fotoNovaRelativa = null;
+        }
+        if ($documentoNovoRelativo !== null) {
+            try {
+                appRemoverDocumentoAcolhido($documentoNovoRelativo);
+            } catch (Throwable) {
+            }
+            $documentoNovoRelativo = null;
         }
     }
 }
@@ -485,7 +781,17 @@ $acolhidosStatement = $pdo->prepare(
 $acolhidosStatement->execute($parametrosAcolhidos);
 $acolhidos = $acolhidosStatement->fetchAll(PDO::FETCH_ASSOC);
 $fichas = [];
+$documentosAcolhido = [];
 if ($podeGerenciarFicha) {
+    $docsStmt = $pdo->prepare(
+        'SELECT d.*, u.nomeCompleto AS criadoPor
+         FROM tbDocumentoAcolhido d
+         INNER JOIN tbUsuario u ON u.idUsuario = d.idUsuarioCriacao
+         WHERE d.idAcolhido = :idAcolhido
+         ORDER BY d.criadoEm DESC, d.idDocumentoAcolhido DESC'
+    );
+    $docsStmt->execute(['idAcolhido' => $idEdicao]);
+    $documentosAcolhido = $docsStmt->fetchAll(PDO::FETCH_ASSOC);
     $fichasStatement = $pdo->prepare(
         'SELECT f.idFichaMedica, f.idAcolhido, f.tipoSanguineo, f.alergias,
             f.dependencias, f.relevanciasClinicas, f.dataRegistro, f.idUsuarioCriacao,
@@ -525,27 +831,35 @@ $urlFoto = static function (array $acolhido) use ($baseUrl): ?string {
 $edicaoSolicitada = $idEdicao !== false && $idEdicao > 0;
 $abaInicial = (
     $formFichaFoiEnviado
+    || $formDocumentoFoiEnviado
     || $formAcolhidoFoiEnviado
-    || $resultado === 'ficha-criada'
+    || in_array($resultado, ['ficha-criada', 'documento-salvo', 'documento-excluido'], true)
     || $edicaoSolicitada
     || ($podeGerenciarFicha && $idFichaEdicao && $idFichaEdicao > 0)
     || $podeGerenciarFicha
-    || in_array($_GET['subaba'] ?? null, ['acolhidos', 'fichas-medicas'], true)
+    || in_array($_GET['subaba'] ?? null, ['acolhidos', 'fichas-medicas', 'documentos'], true)
 ) ? 'manutencao' : 'pesquisa';
-$subabaInicial = (
-    $podeGerenciarFicha && (
-        ($idFichaEdicao && $idFichaEdicao > 0)
+$subabaInicial = 'acolhidos';
+if ($podeGerenciarFicha) {
+    if ($formDocumentoFoiEnviado
+        || in_array($resultado, ['documento-salvo', 'documento-excluido'], true)
+        || (isset($_GET['subaba']) && $_GET['subaba'] === 'documentos')) {
+        $subabaInicial = 'documentos';
+    } elseif (($idFichaEdicao && $idFichaEdicao > 0)
         || $formFichaFoiEnviado
         || $resultado === 'ficha-criada'
-        || (isset($_GET['subaba']) && $_GET['subaba'] === 'fichas-medicas')
-    )
-) ? 'fichas-medicas' : 'acolhidos';
+        || (isset($_GET['subaba']) && $_GET['subaba'] === 'fichas-medicas')) {
+        $subabaInicial = 'fichas-medicas';
+    }
+}
 $urlAtual = $baseUrl . '/pages/gestao-acolhidos/cadastros/acolhidos.php';
 $mensagensResultado = [
     'acolhido-criado' => 'Cadastro do acolhido criado.',
     'acolhido-atualizado' => 'Cadastro do acolhido atualizado.',
     'acolhido-excluido' => 'Cadastro do acolhido excluído.',
     'ficha-criada' => 'Ficha médica registrada no histórico.',
+    'documento-salvo' => 'Documento pessoal anexado ao prontuário.',
+    'documento-excluido' => 'Documento pessoal removido do prontuário.',
 ];
 ?>
 <!DOCTYPE html>
@@ -595,6 +909,11 @@ $mensagensResultado = [
                                     class="border-b-2 px-4 py-2 text-sm font-medium transition-colors <?php echo $subabaInicial === 'fichas-medicas' ? 'border-elo-teal text-elo-teal' : 'border-transparent text-gray-500 hover:text-gray-700'; ?>">
                                 Fichas médicas
                             </button>
+                            <button type="button" id="tab-documentos-acolhido" role="tab" aria-controls="painel-documentos-acolhido" data-resident-tab-target="documentos"
+                                    aria-selected="<?php echo $subabaInicial === 'documentos' ? 'true' : 'false'; ?>" tabindex="<?php echo $subabaInicial === 'documentos' ? '0' : '-1'; ?>"
+                                    class="border-b-2 px-4 py-2 text-sm font-medium transition-colors <?php echo $subabaInicial === 'documentos' ? 'border-elo-teal text-elo-teal' : 'border-transparent text-gray-500 hover:text-gray-700'; ?>">
+                                Documentos pessoais (<?php echo count($documentosAcolhido); ?>)
+                            </button>
                         <?php endif; ?>
                     </div>
                     <section id="painel-acolhidos-manutencao" role="tabpanel" aria-labelledby="tab-acolhidos-manutencao" <?php echo $subabaInicial === 'acolhidos' ? '' : 'hidden'; ?>>
@@ -607,7 +926,19 @@ $mensagensResultado = [
                                 <?php endif; ?>
                             </div>
                             <?php if ((int) $dadosAcolhido['idAcolhido'] > 0): ?>
-                                <a href="<?php echo appEscape($urlAtual . '?subaba=acolhidos#manutencao'); ?>" class="text-sm font-medium text-elo-teal hover:underline">Novo cadastro</a>
+                                <div class="flex flex-wrap items-center gap-3">
+                                    <?php
+                                    $prontuarioEditUrl = appTabUrl($baseUrl . '/pages/gestao-acolhidos/cadastros/prontuario-acolhido.php?id=' . (int) $dadosAcolhido['idAcolhido']);
+                                    $prontuarioEditDl = appTabUrl($baseUrl . '/pages/gestao-acolhidos/cadastros/prontuario-acolhido.php?id=' . (int) $dadosAcolhido['idAcolhido'] . '&download=1');
+                                    ?>
+                                    <button type="button" data-open-timeline data-id="<?php echo (int) $dadosAcolhido['idAcolhido']; ?>" data-nome="<?php echo appEscape((string) $dadosAcolhido['nomeCompleto']); ?>" class="inline-flex items-center gap-1.5 rounded border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-800 hover:bg-indigo-100">
+                                        <i class="ph ph-clock-counter-clockwise text-base" aria-hidden="true"></i> Linha do tempo
+                                    </button>
+                                    <button type="button" data-open-doc-modal data-url="<?php echo appEscape($prontuarioEditUrl); ?>" data-download="<?php echo appEscape($prontuarioEditDl); ?>" data-titulo="<?php echo appEscape('Prontuário Consolidado — ' . (string) $dadosAcolhido['nomeCompleto']); ?>" data-ext="pdf" class="inline-flex items-center gap-1.5 rounded border border-teal-200 bg-teal-50 px-3 py-1.5 text-xs font-semibold text-teal-800 hover:bg-teal-100">
+                                        <i class="ph ph-file-pdf text-base" aria-hidden="true"></i> Prontuário PDF
+                                    </button>
+                                    <a href="<?php echo appEscape($urlAtual . '?subaba=acolhidos#manutencao'); ?>" class="text-sm font-medium text-elo-teal hover:underline">Novo cadastro</a>
+                                </div>
                             <?php endif; ?>
                         </div>
                         <form method="post" enctype="multipart/form-data" class="space-y-5" data-acolhido-form>
@@ -886,6 +1217,101 @@ $mensagensResultado = [
                             </table>
                         </div>
                     </section>
+                    </section>
+                    <section id="painel-documentos-acolhido" role="tabpanel" aria-labelledby="tab-documentos-acolhido" <?php echo $subabaInicial === 'documentos' ? '' : 'hidden'; ?>>
+                        <div class="mb-5 rounded-xl border border-gray-200 bg-white p-4 shadow-sm md:p-6">
+                            <h2 class="mb-4 text-lg font-semibold text-gray-900">Anexar documento pessoal ao prontuário</h2>
+                            <form method="post" enctype="multipart/form-data" action="<?php echo appEscape(appTabUrl($urlAtual . '?editar=' . $idEdicao . '&subaba=documentos#manutencao')); ?>" class="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+                                <input type="hidden" name="csrfToken" value="<?php echo appEscape(appCsrfToken()); ?>">
+                                <input type="hidden" name="acao" value="salvarDocumentoAcolhido">
+                                <input type="hidden" name="idAcolhido" value="<?php echo $idEdicao; ?>">
+                                <label class="text-sm font-medium text-gray-700">Tipo de documento *
+                                    <select name="tipoDocumento" required class="mt-1 w-full rounded border border-gray-300 bg-white px-3 py-2">
+                                        <?php foreach ($tiposDocumentoAcolhido as $tipoDocOpt): ?>
+                                            <option value="<?php echo appEscape($tipoDocOpt); ?>"><?php echo appEscape($tipoDocOpt); ?></option>
+                                        <?php endforeach; ?>
+                                    </select>
+                                </label>
+                                <label class="text-sm font-medium text-gray-700 lg:col-span-2">Título / descrição *
+                                    <input name="tituloDocumento" required maxlength="150" placeholder="Ex.: Certidão de Nascimento (2ª via) ou Guia de Acolhimento" class="mt-1 w-full rounded border border-gray-300 px-3 py-2">
+                                </label>
+                                <label class="text-sm font-medium text-gray-700">Número do documento
+                                    <input name="numeroDocumento" maxlength="80" class="mt-1 w-full rounded border border-gray-300 px-3 py-2">
+                                </label>
+                                <label class="text-sm font-medium text-gray-700">Data do documento
+                                    <input type="date" name="dataDocumento" class="mt-1 w-full rounded border border-gray-300 px-3 py-2">
+                                </label>
+                                <label class="text-sm font-medium text-gray-700">Arquivo (PDF, JPG, PNG ou WebP até 10 MB) *
+                                    <input type="file" name="arquivoDocumento" required accept=".pdf,image/jpeg,image/png,image/webp" class="mt-1 block w-full rounded border border-gray-300 bg-white px-2.5 py-1.5 text-sm text-gray-700 file:mr-2 file:rounded file:border-0 file:bg-elo-teal/10 file:px-2.5 file:py-1 file:text-xs file:font-semibold file:text-elo-teal">
+                                </label>
+                                <label class="text-sm font-medium text-gray-700 md:col-span-2 lg:col-span-3">Observações
+                                    <input name="observacoesDocumento" maxlength="500" class="mt-1 w-full rounded border border-gray-300 px-3 py-2">
+                                </label>
+                                <div class="flex justify-end md:col-span-2 lg:col-span-3">
+                                    <button type="submit" class="inline-flex items-center gap-2 rounded bg-elo-teal px-5 py-2 text-sm font-semibold text-white hover:bg-elo-green">
+                                        <i class="ph ph-upload-simple text-lg" aria-hidden="true"></i> Anexar documento
+                                    </button>
+                                </div>
+                            </form>
+                        </div>
+
+                        <section class="rounded-xl border border-gray-200 bg-white p-4 shadow-sm md:p-6">
+                            <h2 class="mb-4 text-lg font-semibold text-gray-900">Documentos arquivados de <?php echo appEscape((string) $dadosAcolhido['nomeCompleto']); ?></h2>
+                            <div class="overflow-x-auto">
+                                <table class="w-full min-w-[900px] border-collapse text-left text-sm">
+                                    <thead>
+                                        <tr class="bg-gray-50 text-xs uppercase tracking-wide text-gray-500">
+                                            <th class="border-y border-gray-200 px-3 py-3">Tipo</th>
+                                            <th class="border-y border-gray-200 px-3 py-3">Título</th>
+                                            <th class="border-y border-gray-200 px-3 py-3">Número / Data</th>
+                                            <th class="border-y border-gray-200 px-3 py-3">Anexado por</th>
+                                            <th class="border-y border-gray-200 px-3 py-3 text-right">Ações</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody class="divide-y divide-gray-100">
+                                        <?php foreach ($documentosAcolhido as $docAc): ?>
+                                            <?php
+                                            $docViewUrl = appTabUrl($baseUrl . '/auth/acolhido-documento.php?id=' . (int) $docAc['idDocumentoAcolhido']);
+                                            $docDlUrl = appTabUrl($baseUrl . '/auth/acolhido-documento.php?id=' . (int) $docAc['idDocumentoAcolhido'] . '&download=1');
+                                            $docExt = strtolower(pathinfo((string) $docAc['caminhoArquivo'], PATHINFO_EXTENSION));
+                                            ?>
+                                            <tr>
+                                                <td class="whitespace-nowrap px-3 py-3"><span class="rounded-full bg-teal-50 px-2.5 py-1 text-xs font-medium text-teal-800"><?php echo appEscape((string) $docAc['tipoDocumento']); ?></span></td>
+                                                <td class="px-3 py-3">
+                                                    <p class="font-medium text-gray-800"><?php echo appEscape((string) $docAc['titulo']); ?></p>
+                                                    <p class="text-xs text-gray-500"><?php echo appEscape((string) $docAc['nomeOriginalArquivo']); ?><?php echo !empty($docAc['observacoes']) ? ' · ' . appEscape((string) $docAc['observacoes']) : ''; ?></p>
+                                                </td>
+                                                <td class="whitespace-nowrap px-3 py-3 text-xs text-gray-600">
+                                                    <p><?php echo appEscape((string) ($docAc['numeroDocumento'] ?: '—')); ?></p>
+                                                    <p class="text-gray-400"><?php echo !empty($docAc['dataDocumento']) ? appEscape(date('d/m/Y', strtotime((string) $docAc['dataDocumento']))) : '—'; ?></p>
+                                                </td>
+                                                <td class="whitespace-nowrap px-3 py-3 text-xs text-gray-600">
+                                                    <p><?php echo appEscape((string) $docAc['criadoPor']); ?></p>
+                                                    <p class="text-gray-400"><?php echo appEscape(date('d/m/Y H:i', strtotime((string) $docAc['criadoEm']))); ?></p>
+                                                </td>
+                                                <td class="whitespace-nowrap px-3 py-3">
+                                                    <div class="flex justify-end gap-2">
+                                                        <button type="button" data-open-doc-modal data-url="<?php echo appEscape($docViewUrl); ?>" data-download="<?php echo appEscape($docDlUrl); ?>" data-titulo="<?php echo appEscape((string) $docAc['titulo'] . ' (' . $docAc['tipoDocumento'] . ')'); ?>" data-ext="<?php echo appEscape($docExt); ?>" class="inline-flex items-center gap-1 rounded border border-teal-200 bg-teal-50 px-2.5 py-1.5 text-xs font-medium text-teal-800 hover:bg-teal-100">
+                                                            <i class="ph ph-eye text-base" aria-hidden="true"></i> Ver
+                                                        </button>
+                                                        <form method="post" action="<?php echo appEscape(appTabUrl($urlAtual . '?editar=' . $idEdicao . '&subaba=documentos#manutencao')); ?>" data-confirm="Excluir este documento pessoal do prontuário?">
+                                                            <input type="hidden" name="csrfToken" value="<?php echo appEscape(appCsrfToken()); ?>">
+                                                            <input type="hidden" name="acao" value="excluirDocumentoAcolhido">
+                                                            <input type="hidden" name="idDocumentoAcolhido" value="<?php echo (int) $docAc['idDocumentoAcolhido']; ?>">
+                                                            <button type="submit" class="inline-flex h-8 w-8 items-center justify-center rounded border border-red-200 text-red-600 hover:bg-red-50" aria-label="Excluir documento"><i class="ph ph-trash text-base" aria-hidden="true"></i></button>
+                                                        </form>
+                                                    </div>
+                                                </td>
+                                            </tr>
+                                        <?php endforeach; ?>
+                                        <?php if (!$documentosAcolhido): ?>
+                                            <tr><td colspan="5" class="px-3 py-10 text-center text-gray-500">Nenhum documento pessoal anexado para este acolhido.</td></tr>
+                                        <?php endif; ?>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </section>
+                    </section>
                     <?php endif; ?>
                 </section>
                 </section>
@@ -926,7 +1352,13 @@ $mensagensResultado = [
                                             <td class="p-3"><?php echo appEscape((string) ($acolhido['nomeMae'] ?: '—')); ?></td>
                                             <td class="whitespace-nowrap p-3"><?php echo appEscape(date('d/m/Y', strtotime((string) $acolhido['dataNascimento']))); ?></td>
                                             <td class="p-3"><?php echo appEscape(trim((string) ($acolhido['cidade'] ?? '') . (!empty($acolhido['uf']) ? '/' . $acolhido['uf'] : ''), '/') ?: '—'); ?></td>
-                                            <td class="whitespace-nowrap p-3"><div class="flex items-center gap-3">
+                                            <td class="whitespace-nowrap p-3"><div class="flex items-center gap-2">
+                                                    <?php
+                                                    $prontuarioRowUrl = appTabUrl($baseUrl . '/pages/gestao-acolhidos/cadastros/prontuario-acolhido.php?id=' . (int) $acolhido['idAcolhido']);
+                                                    $prontuarioRowDl = appTabUrl($baseUrl . '/pages/gestao-acolhidos/cadastros/prontuario-acolhido.php?id=' . (int) $acolhido['idAcolhido'] . '&download=1');
+                                                    ?>
+                                                    <button type="button" data-open-timeline data-id="<?php echo (int) $acolhido['idAcolhido']; ?>" data-nome="<?php echo appEscape((string) $acolhido['nomeCompleto']); ?>" class="inline-flex items-center gap-1 rounded border border-indigo-200 bg-indigo-50 px-2.5 py-2 text-xs font-medium text-indigo-800 hover:bg-indigo-100" title="Ver linha do tempo de acolhimentos"><i class="ph ph-clock-counter-clockwise text-base" aria-hidden="true"></i> Linha do tempo</button>
+                                                    <button type="button" data-open-doc-modal data-url="<?php echo appEscape($prontuarioRowUrl); ?>" data-download="<?php echo appEscape($prontuarioRowDl); ?>" data-titulo="<?php echo appEscape('Prontuário Consolidado — ' . (string) $acolhido['nomeCompleto']); ?>" data-ext="pdf" class="inline-flex items-center gap-1 rounded border border-teal-200 bg-teal-50 px-2.5 py-2 text-xs font-medium text-teal-800 hover:bg-teal-100" title="Visualizar Prontuário Consolidado em PDF"><i class="ph ph-file-pdf text-base" aria-hidden="true"></i> Prontuário</button>
                                                     <a href="<?php echo appEscape(appTabUrl($urlAtual . '?editar=' . (int) $acolhido['idAcolhido'] . '&subaba=acolhidos#manutencao')); ?>" class="inline-flex h-9 w-9 items-center justify-center rounded border border-gray-200 text-elo-teal hover:bg-elo-teal/5" aria-label="Editar acolhido"><i class="ph ph-pencil-simple text-lg" aria-hidden="true"></i></a>
                                                     <?php if (appCanAccess('gestao-acolhidos.relatorios/fichas-medicas', $usuarioAtual)): ?>
                                                         <a href="<?php echo appEscape(appTabUrl($baseUrl . '/pages/gestao-acolhidos/relatorios/fichas-medicas.php?idAcolhido=' . (int) $acolhido['idAcolhido'])); ?>" class="inline-flex h-9 w-9 items-center justify-center rounded border border-gray-200 text-elo-teal hover:bg-elo-teal/5" aria-label="Imprimir fichas médicas" title="Imprimir fichas médicas"><i class="ph ph-printer text-lg" aria-hidden="true"></i></a>
@@ -949,6 +1381,43 @@ $mensagensResultado = [
                     </section>
                 </section>
         </main>
+    </div>
+
+    <div id="modalLinhaDoTempoAcolhido" class="fixed inset-0 z-40 hidden items-center justify-center bg-black/60 p-4">
+        <div class="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
+            <div class="flex items-center justify-between gap-3 border-b border-gray-200 bg-gradient-to-r from-elo-teal to-elo-green px-5 py-4 text-white">
+                <div class="flex min-w-0 items-center gap-3">
+                    <div id="timelineFotoWrap" class="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-full border-2 border-white/60 bg-white/15">
+                        <i class="ph ph-user text-xl text-white" aria-hidden="true"></i>
+                    </div>
+                    <div class="min-w-0">
+                        <h3 id="timelineTitulo" class="truncate text-base font-bold">Linha do Tempo de Acolhimentos</h3>
+                        <p id="timelineSubtitulo" class="truncate text-xs text-white/85"></p>
+                    </div>
+                </div>
+                <button type="button" id="timelineFechar" class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-white/85 hover:bg-white/15 hover:text-white" aria-label="Fechar linha do tempo">
+                    <i class="ph ph-x text-xl" aria-hidden="true"></i>
+                </button>
+            </div>
+            <div id="timelineCorpo" class="min-h-0 flex-1 overflow-y-auto p-5"></div>
+        </div>
+    </div>
+
+    <div id="modalVisualizarDocAcolhido" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/60 p-4">
+        <div class="flex h-[88vh] w-full max-w-4xl flex-col overflow-hidden rounded-xl bg-white shadow-2xl">
+            <div class="flex items-center justify-between gap-3 border-b border-gray-200 px-5 py-3">
+                <h3 id="modalDocAcolhidoTitulo" class="truncate text-base font-semibold text-gray-800">Documento</h3>
+                <div class="flex shrink-0 items-center gap-2">
+                    <a id="modalDocAcolhidoDownload" href="#" class="inline-flex items-center gap-1.5 rounded bg-elo-teal px-3 py-1.5 text-xs font-semibold text-white hover:bg-elo-green">
+                        <i class="ph ph-download-simple text-sm" aria-hidden="true"></i> Baixar
+                    </a>
+                    <button type="button" id="modalDocAcolhidoFechar" class="inline-flex h-8 w-8 items-center justify-center rounded text-gray-500 hover:bg-gray-100 hover:text-gray-800" aria-label="Fechar">
+                        <i class="ph ph-x text-xl" aria-hidden="true"></i>
+                    </button>
+                </div>
+            </div>
+            <div id="modalDocAcolhidoCorpo" class="flex min-h-0 flex-1 items-center justify-center overflow-auto bg-gray-100 p-3"></div>
+        </div>
     </div>
 
     <div data-medical-modal hidden class="fixed inset-0 z-50 items-center justify-center bg-black/50 p-4">
@@ -1345,6 +1814,252 @@ $mensagensResultado = [
             document.addEventListener('keydown', (event) => {
                 if (event.key === 'Escape' && !detailsModal.hidden) closeDetails();
             });
+
+            const docModal = document.getElementById('modalVisualizarDocAcolhido');
+            const docTitulo = document.getElementById('modalDocAcolhidoTitulo');
+            const docDownload = document.getElementById('modalDocAcolhidoDownload');
+            const docCorpo = document.getElementById('modalDocAcolhidoCorpo');
+            const docFechar = document.getElementById('modalDocAcolhidoFechar');
+            if (docModal && docCorpo && docFechar) {
+                const closeDocModal = () => {
+                    docModal.classList.add('hidden');
+                    docModal.classList.remove('flex');
+                    docCorpo.replaceChildren();
+                };
+                docFechar.addEventListener('click', closeDocModal);
+                docModal.addEventListener('click', (e) => { if (e.target === docModal) closeDocModal(); });
+                document.addEventListener('keydown', (e) => {
+                    if (e.key === 'Escape' && !docModal.classList.contains('hidden')) closeDocModal();
+                });
+                document.addEventListener('click', (e) => {
+                    const btn = e.target.closest('[data-open-doc-modal]');
+                    if (!btn) return;
+                    const url = btn.dataset.url || '';
+                    const dl = btn.dataset.download || url;
+                    const titulo = btn.dataset.titulo || 'Documento';
+                    const ext = (btn.dataset.ext || '').toLowerCase();
+                    docTitulo.textContent = titulo;
+                    docDownload.href = dl;
+                    docCorpo.replaceChildren();
+                    if (ext === 'pdf') {
+                        const iframe = document.createElement('iframe');
+                        iframe.src = url;
+                        iframe.title = titulo;
+                        iframe.className = 'h-full w-full rounded border border-gray-200 bg-white';
+                        docCorpo.append(iframe);
+                    } else {
+                        const img = document.createElement('img');
+                        img.src = url;
+                        img.alt = titulo;
+                        img.className = 'max-h-full max-w-full rounded object-contain shadow';
+                        docCorpo.append(img);
+                    }
+                    docModal.classList.remove('hidden');
+                    docModal.classList.add('flex');
+                });
+            }
+
+            const tlModal = document.getElementById('modalLinhaDoTempoAcolhido');
+            const tlTitulo = document.getElementById('timelineTitulo');
+            const tlSubtitulo = document.getElementById('timelineSubtitulo');
+            const tlFotoWrap = document.getElementById('timelineFotoWrap');
+            const tlCorpo = document.getElementById('timelineCorpo');
+            const tlFechar = document.getElementById('timelineFechar');
+            const csrfTokenTimeline = <?php echo json_encode(appCsrfToken(), JSON_THROW_ON_ERROR); ?>;
+            const tabTokenTimeline = <?php echo json_encode((string) (appCurrentTabToken() ?? ''), JSON_THROW_ON_ERROR); ?>;
+            if (tlModal && tlCorpo && tlFechar) {
+                const closeTimeline = () => {
+                    tlModal.classList.add('hidden');
+                    tlModal.classList.remove('flex');
+                    tlCorpo.replaceChildren();
+                };
+                tlFechar.addEventListener('click', closeTimeline);
+                tlModal.addEventListener('click', (e) => { if (e.target === tlModal) closeTimeline(); });
+                document.addEventListener('keydown', (e) => {
+                    if (e.key === 'Escape' && !tlModal.classList.contains('hidden') && docModal?.classList.contains('hidden')) {
+                        closeTimeline();
+                    }
+                });
+
+                const el = (tag, cls, text) => {
+                    const node = document.createElement(tag);
+                    if (cls) node.className = cls;
+                    if (text !== undefined && text !== null) node.textContent = String(text);
+                    return node;
+                };
+
+                const renderTimeline = (data) => {
+                    const ac = data.acolhido;
+                    const res = data.resumo;
+                    tlTitulo.textContent = ac.nome;
+                    tlSubtitulo.textContent = `Cadastro #${ac.id} · Nascimento: ${ac.nascimento} (${ac.idade} anos)`;
+                    tlFotoWrap.replaceChildren();
+                    if (ac.fotoUrl) {
+                        const img = el('img', 'h-full w-full object-cover');
+                        img.src = ac.fotoUrl;
+                        img.alt = ac.nome;
+                        tlFotoWrap.append(img);
+                    } else {
+                        tlFotoWrap.append(el('i', 'ph ph-user text-xl text-white'));
+                    }
+
+                    tlCorpo.replaceChildren();
+
+                    // KPIs de resumo
+                    const kpiGrid = el('div', 'mb-5 grid grid-cols-2 gap-3 sm:grid-cols-4');
+                    const makeKpi = (label, value, tone) => {
+                        const box = el('div', `rounded-xl border p-3 ${tone}`);
+                        box.append(el('p', 'text-[11px] font-semibold uppercase tracking-wide opacity-75', label));
+                        box.append(el('p', 'mt-1 text-sm font-bold', value));
+                        return box;
+                    };
+                    kpiGrid.append(
+                        makeKpi('Passagens', `${res.totalAcolhimentos} acolhimento(s)`, 'border-teal-200 bg-teal-50 text-teal-900'),
+                        makeKpi('Tempo acumulado', res.tempoAcumuladoTexto, 'border-indigo-200 bg-indigo-50 text-indigo-900'),
+                        makeKpi('Situação atual', res.ativoAgora ? 'Acolhido ativo' : 'Sem acolhimento ativo', res.ativoAgora ? 'border-emerald-200 bg-emerald-50 text-emerald-900' : 'border-gray-200 bg-gray-50 text-gray-700'),
+                        makeKpi('Prontuário', `${res.totalFichas} ficha(s) · ${res.totalDocumentos} doc(s)`, 'border-slate-200 bg-slate-50 text-slate-800')
+                    );
+                    tlCorpo.append(kpiGrid);
+
+                    if (res.leitoAtual) {
+                        const leitoBanner = el('div', 'mb-5 flex items-center gap-2 rounded-lg border border-blue-200 bg-blue-50 px-3.5 py-2.5 text-xs font-medium text-blue-900');
+                        leitoBanner.append(el('i', 'ph ph-bed text-base text-blue-700'));
+                        leitoBanner.append(el('span', '', `Leito atual: ${res.leitoAtual}`));
+                        tlCorpo.append(leitoBanner);
+                    }
+
+                    if (!data.acolhimentos.length) {
+                        const vazio = el('div', 'rounded-xl border-2 border-dashed border-gray-200 bg-gray-50 p-8 text-center text-sm text-gray-500');
+                        vazio.append(el('i', 'ph ph-clock-counter-clockwise mb-2 inline-block text-3xl text-gray-400'));
+                        vazio.append(el('p', 'font-medium text-gray-700', 'Nenhum acolhimento registrado ainda.'));
+                        vazio.append(el('p', 'mt-1 text-xs text-gray-500', 'Assim que este acolhido for admitido em Movimentações → Acolhimentos, o histórico completo aparecerá aqui.'));
+                        tlCorpo.append(vazio);
+                        return;
+                    }
+
+                    // Linha do tempo vertical
+                    const rail = el('div', 'relative space-y-5 border-l-2 border-gray-200 pl-6 ml-2');
+                    data.acolhimentos.forEach((item) => {
+                        const card = el('article', 'relative rounded-xl border border-gray-200 bg-white p-4 shadow-sm');
+                        const dot = el('span', `absolute -left-[33px] top-4 flex h-4 w-4 items-center justify-center rounded-full ring-4 ring-white ${item.emAndamento ? 'bg-emerald-500' : 'bg-indigo-500'}`);
+                        card.append(dot);
+
+                        const top = el('div', 'flex flex-wrap items-center justify-between gap-2');
+                        const leftHead = el('div', 'flex flex-wrap items-center gap-2');
+                        leftHead.append(el('h4', 'text-sm font-bold text-gray-900', `Acolhimento #${item.id}`));
+                        leftHead.append(el('span', `rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${item.emAndamento ? 'bg-emerald-100 text-emerald-800' : 'bg-gray-100 text-gray-700'}`, item.emAndamento ? 'Em andamento' : 'Encerrado'));
+                        top.append(leftHead);
+                        top.append(el('span', 'inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2.5 py-0.5 text-xs font-semibold text-indigo-800', `⏱ ${item.tempoTexto}`));
+                        card.append(top);
+
+                        const datas = el('div', 'mt-2 flex flex-wrap gap-x-5 gap-y-1 text-xs text-gray-600');
+                        datas.append(el('span', '', `Entrada: ${item.dataEntrada}`));
+                        datas.append(el('span', '', `Saída: ${item.dataSaida || 'Em andamento'}`));
+                        datas.append(el('span', '', `Pertences: ${item.qtdEntrada} entrada` + (item.qtdSaida !== null ? ` · ${item.qtdSaida} saída` : '')));
+                        card.append(datas);
+
+                        const motivos = el('div', 'mt-3 space-y-1.5 text-xs text-gray-700');
+                        const mIn = el('p', '');
+                        mIn.append(el('strong', 'text-gray-900', 'Motivo da entrada: '), document.createTextNode(item.motivoEntrada));
+                        motivos.append(mIn);
+                        if (item.motivoSaida) {
+                            const mOut = el('p', '');
+                            mOut.append(el('strong', 'text-gray-900', 'Motivo da saída: '), document.createTextNode(item.motivoSaida));
+                            motivos.append(mOut);
+                        }
+                        if (item.responsavelJudicial || item.processoJudicial) {
+                            const jud = el('p', 'text-gray-600');
+                            const partesJud = [];
+                            if (item.responsavelJudicial) partesJud.push(`Resp.: ${item.responsavelJudicial}`);
+                            if (item.processoJudicial) partesJud.push(`Proc.: ${item.processoJudicial}`);
+                            jud.textContent = partesJud.join(' · ');
+                            motivos.append(jud);
+                        }
+                        card.append(motivos);
+
+                        if (item.leitos && item.leitos.length) {
+                            const leitosBox = el('div', 'mt-3 rounded-lg border border-gray-100 bg-gray-50 p-2.5');
+                            leitosBox.append(el('p', 'mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-gray-500', `Acomodações neste período (${item.leitos.length})`));
+                            const ul = el('ul', 'space-y-1 text-xs text-gray-700');
+                            item.leitos.forEach((l) => {
+                                const li = el('li', 'flex flex-wrap items-center justify-between gap-2');
+                                li.append(el('span', 'font-medium', l.local));
+                                li.append(el('span', 'text-[11px] text-gray-500', `${l.inicio} → ${l.fim}`));
+                                ul.append(li);
+                            });
+                            leitosBox.append(ul);
+                            card.append(leitosBox);
+                        }
+
+                        const actions = el('div', 'mt-3 flex flex-wrap items-center gap-2 border-t border-gray-100 pt-2.5');
+                        if (item.termoEntradaUrl) {
+                            const bEnt = el('button', 'inline-flex items-center gap-1 rounded border border-teal-200 bg-teal-50 px-2.5 py-1 text-xs font-medium text-teal-800 hover:bg-teal-100', 'Termo entrada');
+                            bEnt.type = 'button';
+                            bEnt.dataset.openDocModal = '';
+                            bEnt.dataset.url = item.termoEntradaUrl;
+                            bEnt.dataset.download = item.termoEntradaDl || item.termoEntradaUrl;
+                            bEnt.dataset.titulo = `Termo de Acolhimento — #${item.id} · ${ac.nome}`;
+                            bEnt.dataset.ext = 'pdf';
+                            actions.append(bEnt);
+                        }
+                        if (item.termoSaidaUrl) {
+                            const bSai = el('button', 'inline-flex items-center gap-1 rounded border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-xs font-medium text-indigo-800 hover:bg-indigo-100', 'Termo saída');
+                            bSai.type = 'button';
+                            bSai.dataset.openDocModal = '';
+                            bSai.dataset.url = item.termoSaidaUrl;
+                            bSai.dataset.download = item.termoSaidaDl || item.termoSaidaUrl;
+                            bSai.dataset.titulo = `Termo de Desligamento — #${item.id} · ${ac.nome}`;
+                            bSai.dataset.ext = 'pdf';
+                            actions.append(bSai);
+                        }
+                        if (item.editarUrl) {
+                            const aEd = el('a', 'inline-flex items-center gap-1 rounded border border-gray-200 px-2.5 py-1 text-xs font-medium text-gray-700 hover:bg-gray-50', 'Abrir acolhimento');
+                            aEd.href = item.editarUrl;
+                            actions.append(aEd);
+                        }
+                        if (actions.children.length) card.append(actions);
+
+                        rail.append(card);
+                    });
+                    tlCorpo.append(rail);
+                };
+
+                document.addEventListener('click', async (e) => {
+                    const btn = e.target.closest('[data-open-timeline]');
+                    if (!btn) return;
+                    const id = btn.dataset.id;
+                    const nome = btn.dataset.nome || 'Acolhido';
+                    if (!id) return;
+
+                    tlTitulo.textContent = nome;
+                    tlSubtitulo.textContent = 'Carregando linha do tempo...';
+                    tlFotoWrap.replaceChildren(el('i', 'ph ph-user text-xl text-white'));
+                    tlCorpo.replaceChildren(el('p', 'py-10 text-center text-sm text-gray-500', 'Buscando histórico de acolhimentos...'));
+                    tlModal.classList.remove('hidden');
+                    tlModal.classList.add('flex');
+
+                    const body = new FormData();
+                    body.set('csrfToken', csrfTokenTimeline);
+                    if (tabTokenTimeline) body.set('tabToken', tabTokenTimeline);
+                    body.set('acao', 'buscarLinhaDoTempo');
+                    body.set('idAcolhido', id);
+                    try {
+                        const resp = await fetch(window.location.href, {
+                            method: 'POST',
+                            body,
+                            headers: { 'X-Requested-With': 'XMLHttpRequest' },
+                            credentials: 'same-origin',
+                        });
+                        const data = await resp.json();
+                        if (!resp.ok || !data.ok) {
+                            throw new Error(data.message || 'Falha ao carregar linha do tempo.');
+                        }
+                        renderTimeline(data);
+                    } catch (err) {
+                        tlCorpo.replaceChildren(el('p', 'rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700', err.message || 'Erro ao carregar linha do tempo.'));
+                    }
+                });
+            }
         })();
     </script>
     <script src="<?php echo appEscape($baseUrl . '/assets/js/app.js?v=' . appJavascriptVersion()); ?>"></script>

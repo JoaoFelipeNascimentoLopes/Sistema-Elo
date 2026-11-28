@@ -104,17 +104,24 @@ O **Sistema Elo** é uma aplicação web desenvolvida para centralizar e organiz
 
 ### Módulo Gestão de Acolhidos
 
+- **Dashboard**
+  - **Dashboard Gestão de Acolhidos:** indicadores em tempo real (acolhidos ativos, tempo médio de permanência, taxa de ocupação de leitos, acolhidos aguardando leito e movimento do mês), gráfico comparativo de **6 meses (admissões × desligamentos)**, **ocupação por bloco**, **acolhimentos recentes**, **Portaria em tempo real** (acolhidos fora da casa com destaque para atrasos/evasões e visitas em andamento), **aguardando leito**, **alertas clínicos** (alergias, dependências, relevâncias e pendências de ficha médica), **aniversariantes do mês** (*Hoje!*) e cobertura documental.
 - **Cadastros**
-  - **Acolhidos e Fichas Médicas:**
-    - Cadastro completo com dados pessoais, validação de CPF, filiação (incluindo marcação de mãe/pai desconhecidos), situação de moradia/rua e endereço com busca ViaCEP.
-    - Upload validado de foto do acolhido (JPEG, PNG ou WebP até 5 MB), armazenada em diretório privado (`uploads/acolhidos/`) e servida apenas para sessões autenticadas.
-    - Histórico de **Fichas Médicas** integrado ao cadastro do acolhido, registrando tipo sanguíneo, alergias, dependências e relevâncias clínicas em formato de tags.
+  - **Acolhidos, Fichas Médicas e Documentos Pessoais:**
+    - Cadastro completo com dados pessoais, validação de CPF, filiação (incluindo marcação de mãe/pai desconhecidos), situação de moradia/rua e endereço assistido via ViaCEP.
+    - Foto do acolhido por **upload validado ou captura por webcam** (JPEG, PNG ou WebP até 5 MB), armazenada em diretório privado (`uploads/acolhidos/`) e entregue apenas para sessões autenticadas.
+    - Histórico de **Fichas Médicas** integrado (tipo sanguíneo, alergias, dependências e relevâncias clínicas em tags).
+    - Repositório de **Documentos Pessoais** anexados em storage privado (`uploads/documentos-acolhidos/`, PDF ou imagem até 10 MB) com visualizador em modal na mesma aba.
+    - **Linha do Tempo do Acolhido:** modal cronológico interativo com todas as estadias, tempo de permanência, histórico de leitos ocupados e acesso direto aos termos de entrada e saída.
+    - **Prontuário Consolidado (PDF):** documento unificado via Dompdf com foto 3:4 recortada proporcionalmente via GD, dados cadastrais, ficha médica, histórico de acolhimentos/acomodações e relação de documentos anexados.
   - **Blocos:** organização estrutural dos blocos da casa de acolhimento.
   - **Quartos:** gerenciamento de quartos vinculados aos blocos.
   - **Leitos:** controle individual de leitos vinculados aos quartos com status (`Ativo`, `Manutenção` ou `Inativo`).
 - **Movimentações**
-  - **Acolhimentos:** registro de admissões e desligamentos (datas e motivos de entrada/saída), inventário de pertences, dados do responsável judicial, número do processo judicial e observações gerais, com busca dinâmica de acolhidos.
-  - **Acomodações dos Acolhidos:** alocação e transferência transacional de acolhidos ativos em leitos disponíveis, com bloqueio de concorrência (`FOR UPDATE`) e *snapshot* de bloco, quarto e leito para preservação do histórico de ocupação.
+  - **Acolhimentos e Termos em PDF:** registro de admissões e desligamentos (datas, motivos, processo e responsável judicial, inventário de pertences na entrada), fluxo dedicado **Dar saída** com **importação em 1 clique dos itens da entrada** e conferência do **inventário de saída** (com baixa automática do leito), além da emissão em modal dos **Termos de Entrada e de Desligamento (PDF)**.
+  - **Acomodações dos Acolhidos (Mapa Visual Interativo):** planta de blocos, quartos e leitos com fila de acolhidos ativos sem leito, fotos nos cards, **arrastar e soltar (drag-and-drop)** transacional (`FOR UPDATE`) para alocação e transferência, filtros de status, botão de atualização rápida e preservação do histórico com *snapshot* de bloco, quarto e leito.
+  - **Controle de Visitas e Etiqueta Térmica de Visitante:** registro de entrada e saída de visitantes (com encerramento em 1 clique), gerenciamento de **visitantes autorizados e restrições/proibições judiciais** com alerta visual em tempo real e bloqueio preventivo no servidor, além da **geração automática de etiqueta adesiva para impressora térmica** (`VISITANTE`, nome, acolhido, vínculo, data/hora e 4 tamanhos configuráveis em mm + PDF).
+  - **Saídas Temporárias (Portaria) e Etiqueta de Identificação:** controle de saídas externas (escola, trabalho, consulta, audiência, passeio, evasão etc.) com destino, acompanhante, previsão de retorno, alerta automático de **Atrasado** / **Evasão**, baixa de retorno em 1 clique e **geração automática de etiqueta térmica de identificação/emergência** (telefone e endereço da instituição em destaque para contato em caso de perda ou desorientação).
 - **Relatórios (motor configurável com exportação em PDF)**
   - Suporte a filtros dinâmicos (texto, opções e intervalo de datas), seleção de atributos/colunas, agrupamento com totalizador, ordenação, estilização em zebra e configuração de papel, orientação e margens:
   - Acolhidos
@@ -124,8 +131,8 @@ O **Sistema Elo** é uma aplicação web desenvolvida para centralizar e organiz
   - Quartos
   - Leitos
   - Acomodações dos Acolhidos
-- **Dashboard**
-  - Estrutura inicial do **Dashboard Gestão de Acolhidos** criada para futuros indicadores de ocupação e acolhimentos.
+  - Controle de Visitas
+  - Saídas Temporárias
 
 ---
 
@@ -146,7 +153,10 @@ A pasta `docs/` organiza os manuais de uso e materiais de apoio por módulo do s
 - **Financeiro:**
   - **Manual do Usuário:** [Markdown](./docs/financeiro/manual-modulo-financeiro.md) · [PDF](./docs/financeiro/manual-modulo-financeiro.pdf) — guia operacional completo com capa, sumário, passo a passo de cada tela, campos, validações e perguntas frequentes.
   - **Documentação Técnica (Desenvolvedor):** [Markdown](./docs/financeiro/documentacao-tecnica-financeiro.md) · [PDF](./docs/financeiro/documentacao-tecnica-financeiro.pdf) — arquitetura, modelagem de banco, CRUDs, closures PHP, endpoints AJAX, fluxos JS e guia de manutenção.
-- Demais subpastas preparadas: `docs/gestao-acolhidos/`, `docs/atendimento/` e `docs/estoque/`.
+- **Gestão de Acolhidos:**
+  - **Manual do Usuário:** [Markdown](./docs/gestao-acolhidos/manual-modulo-gestao-acolhidos.md) · [PDF](./docs/gestao-acolhidos/manual-modulo-gestao-acolhidos.pdf) — guia prático de operação do Dashboard, cadastro de acolhidos (webcam, ficha médica, documentos pessoais, linha do tempo e prontuário PDF), estrutura física, acolhimentos com inventário/termos, mapa drag-and-drop de leitos, controle de visitas, saídas temporárias, etiquetas térmicas e relatórios.
+  - **Documentação Técnica (Desenvolvedor):** [Markdown](./docs/gestao-acolhidos/documentacao-tecnica-gestao-acolhidos.md) · [PDF](./docs/gestao-acolhidos/documentacao-tecnica-gestao-acolhidos.pdf) — arquitetura, modelagem das 11 tabelas, storage privado, prontuário GD+Dompdf, mapa transacional `FOR UPDATE`, portaria com restrições judiciais e motor de etiquetas térmicas.
+- Demais subpastas preparadas: `docs/atendimento/` e `docs/estoque/`.
 
 ---
 
@@ -170,7 +180,7 @@ Sistema_Elo/
 │   ├── estoque/              # Documentação do módulo Estoque
 │   ├── financeiro/           # Manual do Usuário e Documentação Técnica do Financeiro (MD e PDF)
 │   ├── geral/                # Manual do Usuário e Documentação Técnica do Módulo Geral (MD e PDF)
-│   ├── gestao-acolhidos/     # Documentação do módulo Gestão de Acolhidos
+│   ├── gestao-acolhidos/     # Manual do Usuário e Documentação Técnica de Gestão de Acolhidos (MD e PDF)
 │   └── gerar-pdf.php         # Script CLI para converter documentos Markdown em PDF via Dompdf
 ├── logs/                     # Arquivos mensais .log de auditoria no servidor (ignorado no Git)
 ├── pages/
@@ -178,7 +188,7 @@ Sistema_Elo/
 │   ├── estoque/              # Módulo de Estoque (em estruturação)
 │   ├── financeiro/           # Dashboard, cadastros, movimentações, recibos e relatórios financeiros
 │   ├── geral/                # Dashboard, usuários, perfis, colaboradores/crachá, documentos, escala, agenda, livro de plantão, log de auditoria e relatórios
-│   ├── gestao-acolhidos/     # Dashboard, acolhidos, fichas médicas, estrutura física, acolhimentos, acomodações e relatórios
+│   ├── gestao-acolhidos/     # Dashboard, acolhidos/prontuário/documentos, estrutura física, acolhimentos/termos, mapa de leitos, visitas/saídas temporárias, etiquetas térmicas e relatórios
 │   └── informacoes-instituicao.php
 ├── uploads/                  # Armazenamento privado local de fotos e documentos institucionais (ignorado no Git)
 ├── composer.json             # Dependências PHP (dompdf/dompdf)

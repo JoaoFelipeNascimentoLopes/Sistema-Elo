@@ -137,11 +137,16 @@ function appPageCatalog(): array
         // Gestão de Acolhidos
         'gestao-acolhidos/dashboard-gestao-acolhidos.php' => 'Dashboard Gestão de Acolhidos',
         'gestao-acolhidos/cadastros/acolhidos.php' => 'Acolhidos',
+        'gestao-acolhidos/cadastros/prontuario-acolhido.php' => 'Prontuário do Acolhido',
         'gestao-acolhidos/cadastros/blocos.php' => 'Blocos',
         'gestao-acolhidos/cadastros/quartos.php' => 'Quartos',
         'gestao-acolhidos/cadastros/leitos.php' => 'Leitos',
         'gestao-acolhidos/movimentacoes/acolhimento.php' => 'Acolhimentos',
+        'gestao-acolhidos/movimentacoes/termo-acolhimento.php' => 'Termos de Acolhimento',
         'gestao-acolhidos/movimentacoes/acomodacoes-acolhidos.php' => 'Acomodações dos Acolhidos',
+        'gestao-acolhidos/movimentacoes/controle-visitas.php' => 'Controle de Visitas',
+        'gestao-acolhidos/movimentacoes/saidas-temporarias.php' => 'Saídas Temporárias',
+        'gestao-acolhidos/movimentacoes/etiqueta-portaria.php' => 'Etiqueta de Portaria',
         'gestao-acolhidos/relatorios/acolhidos.php' => 'Acolhidos',
         'gestao-acolhidos/relatorios/fichas-medicas.php' => 'Fichas Médicas',
         'gestao-acolhidos/relatorios/acolhimentos.php' => 'Acolhimentos',
@@ -149,6 +154,8 @@ function appPageCatalog(): array
         'gestao-acolhidos/relatorios/quartos.php' => 'Quartos',
         'gestao-acolhidos/relatorios/leitos.php' => 'Leitos',
         'gestao-acolhidos/relatorios/acomodacoes.php' => 'Acomodações dos Acolhidos',
+        'gestao-acolhidos/relatorios/controle-visitas.php' => 'Controle de Visitas',
+        'gestao-acolhidos/relatorios/saidas-temporarias.php' => 'Saídas Temporárias',
     ];
     $legacyPageKeys = [
         // Financeiro
@@ -249,7 +256,12 @@ function appPageCatalog(): array
                 'url' => "$base/pages/$moduleKey/$relativeUrl.php",
                 'arquivo' => $relativePath,
             ];
-            if (($moduleKey === 'gestao-acolhidos' && $relativePath === 'relatorios/fichas-medicas.php')
+            if (($moduleKey === 'gestao-acolhidos' && in_array($relativePath, [
+                    'relatorios/fichas-medicas.php',
+                    'cadastros/prontuario-acolhido.php',
+                    'movimentacoes/termo-acolhimento.php',
+                    'movimentacoes/etiqueta-portaria.php',
+                ], true))
                 || ($moduleKey === 'geral' && $relativePath === 'cadastros/cracha-colaborador.php')) {
                 $catalog[$moduleKey]['paginas'][$pageKey]['mostrarNoMenu'] = false;
             }

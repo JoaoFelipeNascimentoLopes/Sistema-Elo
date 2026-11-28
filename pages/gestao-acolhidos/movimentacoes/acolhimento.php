@@ -11,7 +11,7 @@ $idEdicao = is_scalar($idEdicaoInput) ? filter_var($idEdicaoInput, FILTER_VALIDA
 $formEnviado = false;
 $dados = [
     'idAcolhimento' => 0, 'idAcolhido' => '', 'dataEntrada' => date('Y-m-d'),
-    'dataSaida' => '', 'motivoEntrada' => '', 'motivoSaida' => '', 'inventario' => [],
+    'dataSaida' => '', 'motivoEntrada' => '', 'motivoSaida' => '', 'inventario' => [], 'inventarioSaida' => [],
     'responsavelJudicial' => '', 'parentescoResponsavel' => '', 'documentoResponsavel' => '',
     'telefoneResponsavel' => '', 'processoJudicial' => '', 'observacoesGerais' => '',
 ];
@@ -118,36 +118,41 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $motivoEntrada = $textoPost('motivoEntrada');
             $motivoSaidaInput = $textoPost('motivoSaida');
             $motivoSaida = $dataSaida === null ? null : $motivoSaidaInput;
-            $inventarioPostado = $_POST['inventario'] ?? [];
-            $inventario = [];
-
-            if (is_array($inventarioPostado)) {
-                if (count($inventarioPostado) > 100) {
-                    throw new InvalidArgumentException('O inventário pode conter até 100 itens.');
+            $normalizarInventarioPost = static function (mixed $postado, string $rotulo): array {
+                $lista = [];
+                if (is_array($postado)) {
+                    if (count($postado) > 100) {
+                        throw new InvalidArgumentException('O ' . $rotulo . ' pode conter até 100 itens.');
+                    }
+                    foreach ($postado as $itemPostado) {
+                        if (!is_array($itemPostado)) {
+                            throw new InvalidArgumentException('Confira os itens informados no ' . $rotulo . '.');
+                        }
+                        $item = is_scalar($itemPostado['item'] ?? null) ? trim((string) $itemPostado['item']) : '';
+                        $quantidadeInput = is_scalar($itemPostado['quantidade'] ?? null)
+                            ? trim((string) $itemPostado['quantidade']) : '';
+                        $observacaoItem = is_scalar($itemPostado['observacao'] ?? null)
+                            ? trim((string) $itemPostado['observacao']) : '';
+                        if ($item === '' && $quantidadeInput === '' && $observacaoItem === '') {
+                            continue;
+                        }
+                        $quantidade = $quantidadeInput === '' ? 1 : filter_var($quantidadeInput, FILTER_VALIDATE_INT);
+                        if ($item === '' || mb_strlen($item, 'UTF-8') > 150
+                            || $quantidade === false || $quantidade < 1 || $quantidade > 9999
+                            || mb_strlen($observacaoItem, 'UTF-8') > 255) {
+                            throw new InvalidArgumentException('Confira a descrição, a quantidade e a observação de cada item do ' . $rotulo . '.');
+                        }
+                        $lista[] = ['item' => $item, 'quantidade' => $quantidade, 'observacao' => $observacaoItem];
+                    }
+                } elseif ($postado !== [] && $postado !== null) {
+                    throw new InvalidArgumentException('Confira os itens informados no ' . $rotulo . '.');
                 }
-                foreach ($inventarioPostado as $itemPostado) {
-                    if (!is_array($itemPostado)) {
-                        throw new InvalidArgumentException('Confira os itens informados no inventário.');
-                    }
-                    $item = is_scalar($itemPostado['item'] ?? null) ? trim((string) $itemPostado['item']) : '';
-                    $quantidadeInput = is_scalar($itemPostado['quantidade'] ?? null)
-                        ? trim((string) $itemPostado['quantidade']) : '';
-                    $observacaoItem = is_scalar($itemPostado['observacao'] ?? null)
-                        ? trim((string) $itemPostado['observacao']) : '';
-                    if ($item === '' && $quantidadeInput === '' && $observacaoItem === '') {
-                        continue;
-                    }
-                    $quantidade = $quantidadeInput === '' ? 1 : filter_var($quantidadeInput, FILTER_VALIDATE_INT);
-                    if ($item === '' || mb_strlen($item, 'UTF-8') > 150
-                        || $quantidade === false || $quantidade < 1 || $quantidade > 9999
-                        || mb_strlen($observacaoItem, 'UTF-8') > 255) {
-                        throw new InvalidArgumentException('Confira a descrição, a quantidade e a observação de cada item do inventário.');
-                    }
-                    $inventario[] = ['item' => $item, 'quantidade' => $quantidade, 'observacao' => $observacaoItem];
-                }
-            } elseif ($inventarioPostado !== []) {
-                throw new InvalidArgumentException('Confira os itens informados no inventário.');
-            }
+                return $lista;
+            };
+            $inventario = $normalizarInventarioPost($_POST['inventario'] ?? [], 'inventário de entrada');
+            $inventarioSaida = $dataSaida === null
+                ? []
+                : $normalizarInventarioPost($_POST['inventarioSaida'] ?? [], 'inventário de saída');
 
             $dados = [
                 'idAcolhimento' => $idAcolhimento !== false ? (int) $idAcolhimento : 0,
@@ -155,6 +160,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'dataEntrada' => $dataEntrada, 'dataSaida' => $dataSaida ?? '',
                 'motivoEntrada' => $motivoEntrada, 'motivoSaida' => $motivoSaida ?? '',
                 'inventario' => $inventario,
+                'inventarioSaida' => $inventarioSaida,
                 'responsavelJudicial' => $textoPost('responsavelJudicial'),
                 'parentescoResponsavel' => $textoPost('parentescoResponsavel'),
                 'documentoResponsavel' => $textoPost('documentoResponsavel'),
@@ -181,6 +187,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
 
             $inventarioJson = json_encode($inventario, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
+            $inventarioSaidaJson = $dataSaida !== null
+                ? json_encode($inventarioSaida, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE)
+                : null;
             $pdo->beginTransaction();
             $registroAtual = null;
             if ($idAcolhimento > 0) {
@@ -243,6 +252,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'idAcolhido' => (int) $idAcolhidoInput, 'dataEntrada' => $dataEntrada,
                 'dataSaida' => $dataSaida, 'motivoEntrada' => $motivoEntrada, 'motivoSaida' => $motivoSaida,
                 'inventarioPertences' => $inventarioJson,
+                'inventarioSaida' => $inventarioSaidaJson,
                 'responsavelJudicial' => $dados['responsavelJudicial'] !== '' ? $dados['responsavelJudicial'] : null,
                 'parentescoResponsavel' => $dados['parentescoResponsavel'] !== '' ? $dados['parentescoResponsavel'] : null,
                 'documentoResponsavel' => $dados['documentoResponsavel'] !== '' ? $dados['documentoResponsavel'] : null,
@@ -254,7 +264,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $statement = $pdo->prepare(
                     'UPDATE tbAcolhimento SET idAcolhido = :idAcolhido, dataEntrada = :dataEntrada,
                      dataSaida = :dataSaida, motivoEntrada = :motivoEntrada, motivoSaida = :motivoSaida,
-                     inventarioPertences = :inventarioPertences, responsavelJudicial = :responsavelJudicial,
+                     inventarioPertences = :inventarioPertences, inventarioSaida = :inventarioSaida,
+                     responsavelJudicial = :responsavelJudicial,
                      parentescoResponsavel = :parentescoResponsavel, documentoResponsavel = :documentoResponsavel,
                      telefoneResponsavel = :telefoneResponsavel, processoJudicial = :processoJudicial,
                      observacoesGerais = :observacoesGerais, idUsuarioAlteracao = :idUsuarioAlteracao
@@ -280,11 +291,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $statement = $pdo->prepare(
                     'INSERT INTO tbAcolhimento
                      (idAcolhido, dataEntrada, dataSaida, motivoEntrada, motivoSaida, inventarioPertences,
-                      responsavelJudicial, parentescoResponsavel, documentoResponsavel, telefoneResponsavel,
-                      processoJudicial, observacoesGerais, idUsuarioCriacao)
+                      inventarioSaida, responsavelJudicial, parentescoResponsavel, documentoResponsavel,
+                      telefoneResponsavel, processoJudicial, observacoesGerais, idUsuarioCriacao)
                      VALUES (:idAcolhido, :dataEntrada, :dataSaida, :motivoEntrada, :motivoSaida,
-                      :inventarioPertences, :responsavelJudicial, :parentescoResponsavel, :documentoResponsavel,
-                      :telefoneResponsavel, :processoJudicial, :observacoesGerais, :idUsuarioCriacao)'
+                      :inventarioPertences, :inventarioSaida, :responsavelJudicial, :parentescoResponsavel,
+                      :documentoResponsavel, :telefoneResponsavel, :processoJudicial, :observacoesGerais,
+                      :idUsuarioCriacao)'
                 );
                 $statement->execute($valores + ['idUsuarioCriacao' => (int) $usuarioAtual['idUsuario']]);
                 $resultadoSalvo = 'criado';
@@ -351,12 +363,23 @@ if ($idEdicao !== false && $idEdicao > 0) {
             'criadoEm' => $registro['criadoEm'], 'alteradoPorId' => $registro['alteradoPorId'],
             'alteradoPor' => $registro['alteradoPor'], 'atualizadoEm' => $registro['atualizadoEm'],
         ];
+        $modoDarSaida = ($_GET['saida'] ?? '') === '1';
         if (!$formEnviado) {
+            $invEntradaCarregado = $lerInventario($registro['inventarioPertences']);
+            $invSaidaCarregado = $lerInventario($registro['inventarioSaida'] ?? null);
+            $dataSaidaCarregada = (string) ($registro['dataSaida'] ?? '');
+            if ($modoDarSaida && $dataSaidaCarregada === '') {
+                $dataSaidaCarregada = max((string) $registro['dataEntrada'], date('Y-m-d'));
+                if ($invSaidaCarregado === [] && $invEntradaCarregado !== []) {
+                    $invSaidaCarregado = $invEntradaCarregado;
+                }
+            }
             $dados = [
                 'idAcolhimento' => (int) $registro['idAcolhimento'], 'idAcolhido' => (int) $registro['idAcolhido'],
-                'dataEntrada' => (string) $registro['dataEntrada'], 'dataSaida' => (string) ($registro['dataSaida'] ?? ''),
+                'dataEntrada' => (string) $registro['dataEntrada'], 'dataSaida' => $dataSaidaCarregada,
                 'motivoEntrada' => (string) $registro['motivoEntrada'], 'motivoSaida' => (string) ($registro['motivoSaida'] ?? ''),
-                'inventario' => $lerInventario($registro['inventarioPertences']),
+                'inventario' => $invEntradaCarregado,
+                'inventarioSaida' => $invSaidaCarregado,
                 'responsavelJudicial' => (string) ($registro['responsavelJudicial'] ?? ''),
                 'parentescoResponsavel' => (string) ($registro['parentescoResponsavel'] ?? ''),
                 'documentoResponsavel' => (string) ($registro['documentoResponsavel'] ?? ''),
@@ -380,7 +403,7 @@ if ($idAcolhidoSelecionado !== false && $idAcolhidoSelecionado > 0) {
 }
 $acolhimentos = $pdo->query(
     'SELECT a.idAcolhimento, a.idAcolhido, a.dataEntrada, a.dataSaida, a.motivoEntrada,
-            a.inventarioPertences, acolhido.nomeCompleto, criador.idUsuario AS criadoPorId,
+            a.inventarioPertences, a.inventarioSaida, acolhido.nomeCompleto, criador.idUsuario AS criadoPorId,
             criador.nomeCompleto AS criadoPor, a.criadoEm, alterador.idUsuario AS alteradoPorId,
             alterador.nomeCompleto AS alteradoPor, a.atualizadoEm
      FROM tbAcolhimento a
@@ -392,6 +415,10 @@ $acolhimentos = $pdo->query(
 $inventarioFormulario = $dados['inventario'];
 if ($inventarioFormulario === []) {
     $inventarioFormulario = [['item' => '', 'quantidade' => 1, 'observacao' => '']];
+}
+$inventarioSaidaFormulario = $dados['inventarioSaida'] ?? [];
+if ($inventarioSaidaFormulario === []) {
+    $inventarioSaidaFormulario = [['item' => '', 'quantidade' => 1, 'observacao' => '']];
 }
 $abaInicial = (($idEdicao !== false && $idEdicao > 0) || ($formEnviado && $erro !== '')
     || in_array($_GET['aba'] ?? null, ['pesquisa', 'manutencao'], true))
@@ -490,7 +517,7 @@ $mensagensResultado = [
                         </fieldset>
 
                         <fieldset class="rounded-lg border border-gray-200 p-4">
-                            <legend class="px-2 text-sm font-semibold text-gray-700">Inventário de pertences</legend>
+                            <legend class="px-2 text-sm font-semibold text-gray-700">Inventário de pertences na entrada</legend>
                             <div class="space-y-3" data-inventory-list>
                                 <?php foreach ($inventarioFormulario as $indice => $item): ?>
                                     <?php
@@ -529,6 +556,67 @@ $mensagensResultado = [
                                         <input data-inventory-field="observacao" maxlength="255" placeholder="Estado, cor ou identificação" class="mt-1 w-full rounded border border-gray-300 bg-white px-3 py-2 text-sm">
                                     </label>
                                     <button type="button" data-inventory-remove class="mt-5 inline-flex h-10 w-10 items-center justify-center rounded border border-red-200 text-red-600 hover:bg-red-50" aria-label="Remover item do inventário" title="Remover item">
+                                        <i class="ph ph-trash text-lg" aria-hidden="true"></i>
+                                    </button>
+                                </div>
+                            </template>
+                        </fieldset>
+
+                        <fieldset id="secao-saida" data-exit-inventory-section <?php echo $dados['dataSaida'] === '' ? 'hidden' : ''; ?> class="rounded-lg border-2 border-indigo-200 bg-indigo-50/40 p-4">
+                            <legend class="px-2 text-sm font-semibold text-indigo-800">Pertences levados na saída / desligamento</legend>
+                            <div class="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-indigo-200/80 bg-white px-3 py-2.5 text-xs text-gray-600">
+                                <span class="inline-flex items-center gap-1.5">
+                                    <i class="ph ph-suitcase text-base text-indigo-600" aria-hidden="true"></i>
+                                    Liste tudo o que o acolhido está levando ao sair (pertences devolvidos, roupas, documentos, medicações ou doações). Estes itens sairão no <strong>Termo de Desligamento</strong>.
+                                </span>
+                                <button type="button" data-exit-import-entry class="inline-flex shrink-0 items-center gap-1.5 rounded border border-indigo-300 bg-indigo-50 px-3 py-1.5 font-semibold text-indigo-800 hover:bg-indigo-100">
+                                    <i class="ph ph-copy text-sm" aria-hidden="true"></i> Importar itens da entrada
+                                </button>
+                            </div>
+                            <div class="space-y-3" data-exit-inventory-list>
+                                <?php foreach ($inventarioSaidaFormulario as $indiceSaida => $itemSaida): ?>
+                                    <?php
+                                    $sNome = is_array($itemSaida) && is_scalar($itemSaida['item'] ?? null) ? (string) $itemSaida['item'] : '';
+                                    $sQtd = is_array($itemSaida) && is_scalar($itemSaida['quantidade'] ?? null) ? (string) $itemSaida['quantidade'] : '1';
+                                    $sObs = is_array($itemSaida) && is_scalar($itemSaida['observacao'] ?? null) ? (string) $itemSaida['observacao'] : '';
+                                    ?>
+                                    <div class="grid gap-3 rounded-lg border border-indigo-100 bg-white p-3 md:grid-cols-[minmax(0,2fr)_120px_minmax(0,2fr)_40px]" data-exit-inventory-item>
+                                        <label class="text-xs font-medium text-gray-600">Item levado
+                                            <input name="inventarioSaida[<?php echo (int) $indiceSaida; ?>][item]" maxlength="150" value="<?php echo appEscape($sNome); ?>" placeholder="Ex.: sacola de roupas, RG, medicamentos" class="mt-1 w-full rounded border border-gray-300 bg-white px-3 py-2 text-sm">
+                                        </label>
+                                        <label class="text-xs font-medium text-gray-600">Quantidade
+                                            <input type="number" name="inventarioSaida[<?php echo (int) $indiceSaida; ?>][quantidade]" min="1" max="9999" value="<?php echo appEscape($sQtd !== '' ? $sQtd : '1'); ?>" class="mt-1 w-full rounded border border-gray-300 bg-white px-3 py-2 text-sm">
+                                        </label>
+                                        <label class="text-xs font-medium text-gray-600">Estado / observação
+                                            <input name="inventarioSaida[<?php echo (int) $indiceSaida; ?>][observacao]" maxlength="255" value="<?php echo appEscape($sObs); ?>" placeholder="Ex.: devolvido íntegro, doação da casa" class="mt-1 w-full rounded border border-gray-300 bg-white px-3 py-2 text-sm">
+                                        </label>
+                                        <button type="button" data-exit-inventory-remove class="mt-5 inline-flex h-10 w-10 items-center justify-center rounded border border-red-200 text-red-600 hover:bg-red-50" aria-label="Remover item da saída" title="Remover item">
+                                            <i class="ph ph-trash text-lg" aria-hidden="true"></i>
+                                        </button>
+                                    </div>
+                                <?php endforeach; ?>
+                            </div>
+                            <div class="mt-3 flex flex-wrap items-center gap-2">
+                                <button type="button" data-exit-inventory-add class="inline-flex items-center gap-1.5 rounded border border-indigo-600 bg-white px-3 py-2 text-sm font-medium text-indigo-700 hover:bg-indigo-50">
+                                    <i class="ph ph-plus" aria-hidden="true"></i> Adicionar item levado
+                                </button>
+                                <span class="text-xs text-gray-500">Atalhos rápidos:</span>
+                                <?php foreach (['Documentos pessoais (RG/CPF/Certidão)', 'Sacola de roupas e calçados', 'Kit de higiene pessoal', 'Medicações e receitas'] as $sugestaoSaida): ?>
+                                    <button type="button" data-exit-quick-item="<?php echo appEscape($sugestaoSaida); ?>" class="rounded-full border border-indigo-200 bg-white px-2.5 py-1 text-xs font-medium text-indigo-700 hover:bg-indigo-100">+ <?php echo appEscape($sugestaoSaida); ?></button>
+                                <?php endforeach; ?>
+                            </div>
+                            <template data-exit-inventory-template>
+                                <div class="grid gap-3 rounded-lg border border-indigo-100 bg-white p-3 md:grid-cols-[minmax(0,2fr)_120px_minmax(0,2fr)_40px]" data-exit-inventory-item>
+                                    <label class="text-xs font-medium text-gray-600">Item levado
+                                        <input data-exit-field="item" maxlength="150" placeholder="Ex.: sacola de roupas, RG, medicamentos" class="mt-1 w-full rounded border border-gray-300 bg-white px-3 py-2 text-sm">
+                                    </label>
+                                    <label class="text-xs font-medium text-gray-600">Quantidade
+                                        <input type="number" data-exit-field="quantidade" min="1" max="9999" value="1" class="mt-1 w-full rounded border border-gray-300 bg-white px-3 py-2 text-sm">
+                                    </label>
+                                    <label class="text-xs font-medium text-gray-600">Estado / observação
+                                        <input data-exit-field="observacao" maxlength="255" placeholder="Ex.: devolvido íntegro, doação da casa" class="mt-1 w-full rounded border border-gray-300 bg-white px-3 py-2 text-sm">
+                                    </label>
+                                    <button type="button" data-exit-inventory-remove class="mt-5 inline-flex h-10 w-10 items-center justify-center rounded border border-red-200 text-red-600 hover:bg-red-50" aria-label="Remover item da saída" title="Remover item">
                                         <i class="ph ph-trash text-lg" aria-hidden="true"></i>
                                     </button>
                                 </div>
@@ -602,7 +690,10 @@ $mensagensResultado = [
                             </tr></thead>
                             <tbody id="listaAcolhimentos">
                                 <?php foreach ($acolhimentos as $acolhimento): ?>
-                                    <?php $itensInventario = $lerInventario((string) $acolhimento['inventarioPertences']); ?>
+                                    <?php
+                                    $itensInventario = $lerInventario((string) $acolhimento['inventarioPertences']);
+                                    $itensSaida = $lerInventario($acolhimento['inventarioSaida'] ?? null);
+                                    ?>
                                     <tr class="border-b hover:bg-gray-50">
                                         <td class="p-3 font-medium text-gray-800">
                                             <?php echo appEscape((string) $acolhimento['nomeCompleto']); ?>
@@ -617,13 +708,39 @@ $mensagensResultado = [
                                             <?php endif; ?>
                                         </td>
                                         <td class="max-w-sm whitespace-normal p-3"><?php echo appEscape((string) $acolhimento['motivoEntrada']); ?></td>
-                                        <td class="p-3"><?php echo count($itensInventario); ?> item(ns)</td>
+                                        <td class="whitespace-nowrap p-3 text-xs">
+                                            <p><?php echo count($itensInventario); ?> entrada</p>
+                                            <?php if ($acolhimento['dataSaida'] !== null): ?>
+                                                <p class="text-indigo-700"><?php echo count($itensSaida); ?> saída</p>
+                                            <?php endif; ?>
+                                        </td>
                                         <td class="min-w-72 p-3 text-xs text-gray-600">
                                             <p><span class="font-medium text-gray-700">Criado:</span> <?php echo appEscape($formatarAuditoria($acolhimento['criadoPorId'], $acolhimento['criadoPor'], $acolhimento['criadoEm'])); ?></p>
                                             <p class="mt-1"><span class="font-medium text-gray-700">Alterado:</span> <?php echo appEscape($formatarAuditoria($acolhimento['alteradoPorId'], $acolhimento['alteradoPor'], $acolhimento['atualizadoEm'])); ?></p>
                                         </td>
                                         <td class="whitespace-nowrap p-3">
                                             <div class="flex items-center gap-2">
+                                                <?php if ($acolhimento['dataSaida'] === null): ?>
+                                                    <a href="<?php echo appEscape(appTabUrl($urlAtual . '?editar=' . (int) $acolhimento['idAcolhimento'] . '&saida=1#secao-saida')); ?>" class="inline-flex items-center gap-1 rounded border border-amber-300 bg-amber-50 px-2.5 py-2 text-xs font-semibold text-amber-900 hover:bg-amber-100" title="Registrar desligamento/saída e pertences levados">
+                                                        <i class="ph ph-sign-out text-base" aria-hidden="true"></i> Dar saída
+                                                    </a>
+                                                <?php endif; ?>
+                                                <?php
+                                                $termoEntradaUrl = appTabUrl($baseUrl . '/pages/gestao-acolhidos/movimentacoes/termo-acolhimento.php?id=' . (int) $acolhimento['idAcolhimento'] . '&tipo=entrada');
+                                                $termoEntradaDl = appTabUrl($baseUrl . '/pages/gestao-acolhidos/movimentacoes/termo-acolhimento.php?id=' . (int) $acolhimento['idAcolhimento'] . '&tipo=entrada&download=1');
+                                                ?>
+                                                <button type="button" data-open-termo data-url="<?php echo appEscape($termoEntradaUrl); ?>" data-download="<?php echo appEscape($termoEntradaDl); ?>" data-titulo="<?php echo appEscape('Termo de Acolhimento — #' . (int) $acolhimento['idAcolhimento'] . ' · ' . $acolhimento['nomeCompleto']); ?>" class="inline-flex items-center gap-1 rounded border border-teal-200 bg-teal-50 px-2.5 py-2 text-xs font-medium text-teal-800 hover:bg-teal-100" title="Emitir Termo de Acolhimento e Inventário">
+                                                    <i class="ph ph-file-text text-base" aria-hidden="true"></i> Termo entrada
+                                                </button>
+                                                <?php if ($acolhimento['dataSaida'] !== null): ?>
+                                                    <?php
+                                                    $termoSaidaUrl = appTabUrl($baseUrl . '/pages/gestao-acolhidos/movimentacoes/termo-acolhimento.php?id=' . (int) $acolhimento['idAcolhimento'] . '&tipo=desligamento');
+                                                    $termoSaidaDl = appTabUrl($baseUrl . '/pages/gestao-acolhidos/movimentacoes/termo-acolhimento.php?id=' . (int) $acolhimento['idAcolhimento'] . '&tipo=desligamento&download=1');
+                                                    ?>
+                                                    <button type="button" data-open-termo data-url="<?php echo appEscape($termoSaidaUrl); ?>" data-download="<?php echo appEscape($termoSaidaDl); ?>" data-titulo="<?php echo appEscape('Termo de Desligamento — #' . (int) $acolhimento['idAcolhimento'] . ' · ' . $acolhimento['nomeCompleto']); ?>" class="inline-flex items-center gap-1 rounded border border-indigo-200 bg-indigo-50 px-2.5 py-2 text-xs font-medium text-indigo-800 hover:bg-indigo-100" title="Emitir Termo de Desligamento e Devolução">
+                                                        <i class="ph ph-sign-out text-base" aria-hidden="true"></i> Termo saída
+                                                    </button>
+                                                <?php endif; ?>
                                                 <a href="<?php echo appEscape(appTabUrl($urlAtual . '?editar=' . (int) $acolhimento['idAcolhimento'] . '#manutencao')); ?>" class="inline-flex h-9 w-9 items-center justify-center rounded border border-gray-200 text-elo-teal hover:bg-elo-teal/5" aria-label="Editar acolhimento">
                                                     <i class="ph ph-pencil-simple text-lg" aria-hidden="true"></i>
                                                 </a>
@@ -649,7 +766,58 @@ $mensagensResultado = [
             </section>
         </main>
     </div>
+    <div id="modalVisualizarTermo" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/60 p-4">
+        <div class="flex h-[88vh] w-full max-w-4xl flex-col overflow-hidden rounded-xl bg-white shadow-2xl">
+            <div class="flex items-center justify-between gap-3 border-b border-gray-200 px-5 py-3">
+                <h3 id="modalTermoTitulo" class="truncate text-base font-semibold text-gray-800">Termo de Acolhimento</h3>
+                <div class="flex shrink-0 items-center gap-2">
+                    <a id="modalTermoDownload" href="#" class="inline-flex items-center gap-1.5 rounded bg-elo-teal px-3 py-1.5 text-xs font-semibold text-white hover:bg-elo-green">
+                        <i class="ph ph-download-simple text-sm" aria-hidden="true"></i> Baixar PDF
+                    </a>
+                    <button type="button" id="modalTermoFechar" class="inline-flex h-8 w-8 items-center justify-center rounded text-gray-500 hover:bg-gray-100 hover:text-gray-800" aria-label="Fechar">
+                        <i class="ph ph-x text-xl" aria-hidden="true"></i>
+                    </button>
+                </div>
+            </div>
+            <div id="modalTermoCorpo" class="flex min-h-0 flex-1 items-center justify-center bg-gray-100 p-3"></div>
+        </div>
+    </div>
     <script src="<?php echo appEscape($baseUrl . '/assets/js/app.js?v=' . appJavascriptVersion()); ?>"></script>
+    <script>
+        (() => {
+            const modal = document.getElementById('modalVisualizarTermo');
+            const titulo = document.getElementById('modalTermoTitulo');
+            const download = document.getElementById('modalTermoDownload');
+            const corpo = document.getElementById('modalTermoCorpo');
+            const fechar = document.getElementById('modalTermoFechar');
+            if (modal && corpo && fechar) {
+                const closeModal = () => {
+                    modal.classList.add('hidden');
+                    modal.classList.remove('flex');
+                    corpo.replaceChildren();
+                };
+                fechar.addEventListener('click', closeModal);
+                modal.addEventListener('click', (e) => { if (e.target === modal) closeModal(); });
+                document.addEventListener('keydown', (e) => {
+                    if (e.key === 'Escape' && !modal.classList.contains('hidden')) closeModal();
+                });
+                document.addEventListener('click', (e) => {
+                    const btn = e.target.closest('[data-open-termo]');
+                    if (!btn) return;
+                    titulo.textContent = btn.dataset.titulo || 'Termo de Acolhimento';
+                    download.href = btn.dataset.download || btn.dataset.url || '#';
+                    corpo.replaceChildren();
+                    const iframe = document.createElement('iframe');
+                    iframe.src = btn.dataset.url || '';
+                    iframe.title = titulo.textContent;
+                    iframe.className = 'h-full w-full rounded border border-gray-200 bg-white';
+                    corpo.append(iframe);
+                    modal.classList.remove('hidden');
+                    modal.classList.add('flex');
+                });
+            }
+        })();
+    </script>
     <script>
         (() => {
             const form = document.querySelector('[data-admission-form]');
@@ -803,15 +971,109 @@ $mensagensResultado = [
                 residentInput.focus();
             });
 
+            const exitInventorySection = form.querySelector('[data-exit-inventory-section]');
+            const exitInventoryList = form.querySelector('[data-exit-inventory-list]');
+            const exitInventoryTemplate = form.querySelector('[data-exit-inventory-template]');
+            let nextExitIndex = exitInventoryList ? exitInventoryList.querySelectorAll('[data-exit-inventory-item]').length : 0;
+
+            const addExitRow = (itemVal = '', qtdVal = '1', obsVal = '', shouldFocus = false) => {
+                if (!exitInventoryList || !exitInventoryTemplate) return;
+                const row = exitInventoryTemplate.content.firstElementChild.cloneNode(true);
+                row.querySelectorAll('[data-exit-field]').forEach((input) => {
+                    const field = input.dataset.exitField;
+                    input.name = `inventarioSaida[${nextExitIndex}][${field}]`;
+                    if (field === 'item') input.value = itemVal;
+                    if (field === 'quantidade') input.value = qtdVal || '1';
+                    if (field === 'observacao') input.value = obsVal;
+                });
+                nextExitIndex++;
+                exitInventoryList.append(row);
+                if (shouldFocus) row.querySelector('[data-exit-field="item"]')?.focus();
+            };
+
             const updateExitFields = () => {
+                const temSaida = exitDate.value !== '';
                 exitDate.min = entryDate.value;
-                exitReason.disabled = exitDate.value === '';
-                exitReason.required = exitDate.value !== '';
-                if (exitDate.value === '') exitReason.value = '';
+                exitReason.disabled = !temSaida;
+                exitReason.required = temSaida;
+                if (!temSaida) exitReason.value = '';
+                if (exitInventorySection) {
+                    exitInventorySection.hidden = !temSaida;
+                    exitInventorySection.querySelectorAll('input').forEach((inp) => {
+                        inp.disabled = !temSaida;
+                    });
+                }
             };
             entryDate.addEventListener('change', updateExitFields);
             exitDate.addEventListener('change', updateExitFields);
             updateExitFields();
+
+            form.querySelector('[data-exit-inventory-add]')?.addEventListener('click', () => addExitRow('', '1', '', true));
+            form.querySelectorAll('[data-exit-quick-item]').forEach((btn) => {
+                btn.addEventListener('click', () => {
+                    const label = btn.dataset.exitQuickItem || '';
+                    if (!label || !exitInventoryList) return;
+                    const rows = Array.from(exitInventoryList.querySelectorAll('[data-exit-inventory-item]'));
+                    const emptyRow = rows.find((r) => (r.querySelector('input[name$="[item]"]')?.value || '').trim() === '');
+                    if (emptyRow) {
+                        const inp = emptyRow.querySelector('input[name$="[item]"]');
+                        if (inp) inp.value = label;
+                    } else {
+                        addExitRow(label, '1', '', false);
+                    }
+                });
+            });
+            form.querySelector('[data-exit-import-entry]')?.addEventListener('click', () => {
+                if (!exitInventoryList) return;
+                const entryRows = Array.from(inventoryList.querySelectorAll('[data-inventory-item]'))
+                    .map((r) => ({
+                        item: (r.querySelector('input[name$="[item]"]')?.value || '').trim(),
+                        qtd: (r.querySelector('input[name$="[quantidade]"]')?.value || '1').trim(),
+                        obs: (r.querySelector('input[name$="[observacao]"]')?.value || '').trim(),
+                    }))
+                    .filter((it) => it.item !== '');
+                if (!entryRows.length) return;
+                const existingNames = new Set(
+                    Array.from(exitInventoryList.querySelectorAll('input[name$="[item]"]'))
+                        .map((i) => i.value.trim().toLowerCase())
+                        .filter(Boolean)
+                );
+                entryRows.forEach((it) => {
+                    if (existingNames.has(it.item.toLowerCase())) return;
+                    const emptyRow = Array.from(exitInventoryList.querySelectorAll('[data-exit-inventory-item]'))
+                        .find((r) => (r.querySelector('input[name$="[item]"]')?.value || '').trim() === '');
+                    if (emptyRow) {
+                        const iItem = emptyRow.querySelector('input[name$="[item]"]');
+                        const iQtd = emptyRow.querySelector('input[name$="[quantidade]"]');
+                        const iObs = emptyRow.querySelector('input[name$="[observacao]"]');
+                        if (iItem) iItem.value = it.item;
+                        if (iQtd) iQtd.value = it.qtd || '1';
+                        if (iObs) iObs.value = it.obs;
+                    } else {
+                        addExitRow(it.item, it.qtd, it.obs, false);
+                    }
+                    existingNames.add(it.item.toLowerCase());
+                });
+            });
+            exitInventoryList?.addEventListener('click', (event) => {
+                const removeButton = event.target.closest('[data-exit-inventory-remove]');
+                if (!removeButton) return;
+                const row = removeButton.closest('[data-exit-inventory-item]');
+                const rows = exitInventoryList.querySelectorAll('[data-exit-inventory-item]');
+                if (rows.length === 1) {
+                    row.querySelectorAll('input').forEach((input) => {
+                        input.value = input.type === 'number' ? '1' : '';
+                    });
+                    return;
+                }
+                row.remove();
+            });
+            if (new URLSearchParams(window.location.search).get('saida') === '1' && exitInventorySection) {
+                window.setTimeout(() => {
+                    exitInventorySection.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    exitReason?.focus();
+                }, 120);
+            }
             form.querySelector('[data-inventory-add]').addEventListener('click', () => {
                 const row = inventoryTemplate.content.firstElementChild.cloneNode(true);
                 row.querySelectorAll('[data-inventory-field]').forEach((input) => {

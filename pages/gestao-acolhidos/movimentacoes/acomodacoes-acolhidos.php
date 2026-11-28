@@ -22,9 +22,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     appValidateCsrf();
     $acaoInput = $_POST['acao'] ?? '';
     $acao = is_scalar($acaoInput) ? (string) $acaoInput : '';
+    $isAjaxMapa = $acao === 'moverMapa';
     try {
-        if ($acao !== 'salvar') throw new InvalidArgumentException('Ação inválida.');
-        $formEnviado = true;
+        if (!in_array($acao, ['salvar', 'moverMapa'], true)) throw new InvalidArgumentException('Ação inválida.');
+        $formEnviado = !$isAjaxMapa;
         $idAcolhimento = filter_var($textoPost('idAcolhimento'), FILTER_VALIDATE_INT);
         $idLeito = filter_var($textoPost('idLeito'), FILTER_VALIDATE_INT);
         $observacoes = $textoPost('observacoes');
@@ -83,7 +84,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         $ocupacaoAtualStatement = $pdo->prepare(
-            'SELECT idAcomodacao, idLeito FROM tbAcomodacaoAcolhido
+            'SELECT idAcomodacao, idLeito, blocoSnapshot, quartoSnapshot, leitoSnapshot FROM tbAcomodacaoAcolhido
              WHERE idAcolhimento = :id AND fimEm IS NULL LIMIT 1 FOR UPDATE'
         );
         $ocupacaoAtualStatement->execute(['id' => $idAcolhimento]);
@@ -117,27 +118,76 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'observacoes' => $observacoes !== '' ? $observacoes : null,
             'usuario' => (int) $usuarioAtual['idUsuario'],
         ]);
+        $idNovaAcomodacao = (int) $pdo->lastInsertId();
         $pdo->commit();
+
+        $destinoTxt = $leito['nomeBloco'] . ' › Quarto ' . $leito['identificacaoQuarto'] . ' › Leito ' . $leito['identificacaoLeito'];
+        $acaoLogDesc = $ocupacaoAtual
+            ? 'Acolhido remanejado no mapa: ' . (string) $admissao['nomeCompleto'] . ' → ' . $destinoTxt . '.'
+            : 'Acolhido alocado em leito: ' . (string) $admissao['nomeCompleto'] . ' → ' . $destinoTxt . '.';
+        appRegistrarAuditoria(
+            'gestao-acolhidos',
+            $ocupacaoAtual ? 'editar' : 'criar',
+            $acaoLogDesc,
+            'tbAcomodacaoAcolhido',
+            $idNovaAcomodacao,
+            [
+                'idAcolhimento' => $idAcolhimento,
+                'idLeitoDestino' => $idLeito,
+                'origem' => $ocupacaoAtual ? ($ocupacaoAtual['blocoSnapshot'] . ' / ' . $ocupacaoAtual['quartoSnapshot'] . ' / ' . $ocupacaoAtual['leitoSnapshot']) : null,
+                'viaMapaDragDrop' => $isAjaxMapa,
+            ],
+            $usuarioAtual
+        );
+
+        if ($isAjaxMapa) {
+            header('Content-Type: application/json; charset=UTF-8');
+            echo json_encode([
+                'ok' => true,
+                'message' => $admissao['nomeCompleto'] . ' alocado(a) em ' . $destinoTxt . '.',
+            ], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
         header('Location: ' . appTabUrl('acomodacoes-acolhidos.php?resultado=remanejado#pesquisa'));
         exit;
     } catch (InvalidArgumentException $exception) {
         if ($pdo->inTransaction()) $pdo->rollBack();
+        if ($isAjaxMapa) {
+            http_response_code(400);
+            header('Content-Type: application/json; charset=UTF-8');
+            echo json_encode(['ok' => false, 'message' => $exception->getMessage()], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
         $erro = $exception->getMessage();
     } catch (PDOException $exception) {
         if ($pdo->inTransaction()) $pdo->rollBack();
         error_log('Falha ao registrar acomodação de acolhido: ' . $exception->getMessage());
-        $erro = 'Não foi possível registrar a acomodação. Atualize a página e confira a disponibilidade do leito.';
+        $msgErroPdo = 'Não foi possível registrar a acomodação. Atualize a página e confira a disponibilidade do leito.';
+        if ($isAjaxMapa) {
+            http_response_code(500);
+            header('Content-Type: application/json; charset=UTF-8');
+            echo json_encode(['ok' => false, 'message' => $msgErroPdo], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+        $erro = $msgErroPdo;
     }
 }
 
 $admissoesStatement = $pdo->query(
-    'SELECT a.idAcolhimento, a.idAcolhido, a.dataEntrada, acolhido.nomeCompleto
+    'SELECT a.idAcolhimento, a.idAcolhido, a.dataEntrada, acolhido.nomeCompleto, acolhido.caminhoFoto,
+            oc.idAcomodacao AS idAcomodacaoAtual, oc.blocoSnapshot AS blocoAtual,
+            oc.quartoSnapshot AS quartoAtual, oc.leitoSnapshot AS leitoAtual
      FROM tbAcolhimento a
      INNER JOIN tbAcolhido acolhido ON acolhido.idAcolhido = a.idAcolhido
+     LEFT JOIN tbAcomodacaoAcolhido oc ON oc.idAcolhimento = a.idAcolhimento AND oc.fimEm IS NULL
      WHERE a.dataSaida IS NULL
      ORDER BY acolhido.nomeCompleto, a.dataEntrada, a.idAcolhimento'
 );
 $admissoesAbertas = $admissoesStatement->fetchAll(PDO::FETCH_ASSOC);
+$acolhidosSemLeito = array_values(array_filter(
+    $admissoesAbertas,
+    static fn (array $row): bool => empty($row['idAcomodacaoAtual'])
+));
 $leitosDisponiveis = $pdo->query(
     'SELECT l.idLeito, l.identificacaoLeito, q.identificacaoQuarto, b.nomeBloco
      FROM tbLeito l
@@ -156,7 +206,9 @@ $mapaStatement = $pdo->query(
             l.idLeito, l.identificacaoLeito, l.statusLeito,
             acomodacao.idAcolhimento AS acolhimentoAtual,
             acomodacao.inicioEm AS inicioAcomodacao,
-            acolhido.nomeCompleto AS nomeAcolhido
+            acolhido.idAcolhido AS idAcolhidoAtual,
+            acolhido.nomeCompleto AS nomeAcolhido,
+            acolhido.caminhoFoto AS fotoAcolhido
      FROM tbBloco b
      LEFT JOIN tbQuarto q ON q.idBloco = b.idBloco
      LEFT JOIN tbLeito l ON l.idQuarto = q.idQuarto
@@ -216,7 +268,9 @@ while ($itemMapa = $mapaStatement->fetch(PDO::FETCH_ASSOC)) {
         'id' => (int) $itemMapa['idLeito'],
         'identificacao' => $itemMapa['identificacaoLeito'],
         'status' => $statusMapa,
+        'idAcolhido' => $itemMapa['idAcolhidoAtual'] !== null ? (int) $itemMapa['idAcolhidoAtual'] : null,
         'acolhido' => $itemMapa['nomeAcolhido'],
+        'foto' => $itemMapa['fotoAcolhido'],
         'acolhimento' => $itemMapa['acolhimentoAtual'],
         'inicio' => $itemMapa['inicioAcomodacao'],
         'estruturaInativa' => $estruturaInativa,
@@ -308,9 +362,14 @@ $abaInicial = ($formEnviado && $erro !== '') || in_array($_GET['aba'] ?? null, [
                         <div>
                             <h2 class="text-2xl font-bold">Mapa de acomodações</h2>
                         </div>
-                        <button type="button" data-tab-open="manutencao" class="mt-4 inline-flex shrink-0 items-center justify-center gap-2 rounded-lg bg-white px-4 py-2.5 text-sm font-semibold text-elo-teal shadow-sm transition hover:bg-teal-50 md:mt-0">
-                            <i class="ph ph-arrows-left-right text-lg" aria-hidden="true"></i> Alocar / remanejar
-                        </button>
+                        <div class="mt-4 flex flex-wrap items-center gap-2 md:mt-0">
+                            <button type="button" data-reload-mapa title="Atualizar mapa de acomodações" class="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg border border-white/40 bg-white/10 px-3.5 py-2.5 text-sm font-medium text-white transition hover:bg-white/20">
+                                <i class="ph ph-arrows-clockwise text-lg" aria-hidden="true"></i> Atualizar
+                            </button>
+                            <button type="button" data-tab-open="manutencao" class="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg bg-white px-4 py-2.5 text-sm font-semibold text-elo-teal shadow-sm transition hover:bg-teal-50">
+                                <i class="ph ph-arrows-left-right text-lg" aria-hidden="true"></i> Alocar / remanejar
+                            </button>
+                        </div>
                     </div>
                     <div class="p-4 md:p-6">
                         <div class="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-5">
@@ -322,17 +381,55 @@ $abaInicial = ($formEnviado && $erro !== '') || in_array($_GET['aba'] ?? null, [
                         </div>
                         <?php if ($todosLeitosCheios): ?><p role="status" class="mb-5 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800"><i class="ph ph-warning-circle mr-1 align-middle text-lg" aria-hidden="true"></i>Todos os leitos ativos estão ocupados.</p><?php endif; ?>
 
+                        <div class="mb-5 rounded-xl border <?php echo $acolhidosSemLeito ? 'border-amber-200 bg-amber-50/60' : 'border-emerald-200 bg-emerald-50/50'; ?> p-4">
+                            <div class="flex flex-wrap items-center justify-between gap-2">
+                                <div class="flex items-center gap-2">
+                                    <i class="ph <?php echo $acolhidosSemLeito ? 'ph-hand-grabbing text-amber-700' : 'ph-check-circle text-emerald-700'; ?> text-xl" aria-hidden="true"></i>
+                                    <div>
+                                        <h3 class="text-sm font-semibold <?php echo $acolhidosSemLeito ? 'text-amber-900' : 'text-emerald-900'; ?>">
+                                            <?php if ($acolhidosSemLeito): ?>
+                                                Acolhidos ativos aguardando leito (<?php echo count($acolhidosSemLeito); ?>)
+                                            <?php else: ?>
+                                                Todos os acolhidos ativos já possuem leito alocado
+                                            <?php endif; ?>
+                                        </h3>
+                                        <p class="text-xs <?php echo $acolhidosSemLeito ? 'text-amber-800/80' : 'text-emerald-800/80'; ?>">
+                                            Arraste um acolhido abaixo — ou qualquer card azul ocupado — e solte sobre um leito verde <strong>Disponível</strong> para alocar ou remanejar instantaneamente.
+                                        </p>
+                                    </div>
+                                </div>
+                            </div>
+                            <?php if ($acolhidosSemLeito): ?>
+                                <div class="mt-3 flex flex-wrap gap-2">
+                                    <?php foreach ($acolhidosSemLeito as $sem): ?>
+                                        <?php $fotoSemUrl = !empty($sem['caminhoFoto']) ? appTabUrl($baseUrl . '/auth/acolhido-foto.php?id=' . (int) $sem['idAcolhido']) : null; ?>
+                                        <div draggable="true" data-drag-acolhimento="<?php echo (int) $sem['idAcolhimento']; ?>" data-drag-nome="<?php echo appEscape((string) $sem['nomeCompleto']); ?>" class="inline-flex cursor-grab items-center gap-2 rounded-lg border border-amber-300 bg-white px-3 py-2 text-xs font-medium text-gray-800 shadow-sm transition hover:border-elo-teal hover:shadow active:cursor-grabbing">
+                                            <i class="ph ph-dots-six-vertical text-gray-400" aria-hidden="true"></i>
+                                            <?php if ($fotoSemUrl !== null): ?>
+                                                <img src="<?php echo appEscape($fotoSemUrl); ?>" alt="" class="h-6 w-6 rounded-full object-cover">
+                                            <?php else: ?>
+                                                <span class="flex h-6 w-6 items-center justify-center rounded-full bg-amber-100 text-amber-700"><i class="ph ph-user text-xs" aria-hidden="true"></i></span>
+                                            <?php endif; ?>
+                                            <span><?php echo appEscape((string) $sem['nomeCompleto']); ?></span>
+                                            <span class="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">#<?php echo (int) $sem['idAcolhimento']; ?></span>
+                                        </div>
+                                    <?php endforeach; ?>
+                                </div>
+                            <?php endif; ?>
+                        </div>
+
                         <div class="mb-5 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
                             <label class="relative block w-full lg:max-w-sm">
                                 <span class="sr-only">Buscar bloco, quarto ou leito</span>
                                 <i class="ph ph-magnifying-glass pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" aria-hidden="true"></i>
-                                <input id="buscaMapaAcomodacoes" type="search" placeholder="Buscar bloco, quarto ou leito..." class="w-full rounded-lg border border-gray-300 py-2.5 pl-9 pr-3 text-sm focus:border-elo-teal focus:outline-none focus:ring-2 focus:ring-elo-teal/20">
+                                <input id="buscaMapaAcomodacoes" type="search" placeholder="Buscar bloco, quarto, leito ou acolhido..." class="w-full rounded-lg border border-gray-300 py-2.5 pl-9 pr-3 text-sm focus:border-elo-teal focus:outline-none focus:ring-2 focus:ring-elo-teal/20">
                             </label>
-                            <div class="flex flex-wrap gap-x-4 gap-y-2 text-xs text-gray-600" aria-label="Legenda do mapa">
-                                <span class="inline-flex items-center gap-1.5"><i class="h-2.5 w-2.5 rounded-full bg-emerald-500" aria-hidden="true"></i>Disponível</span>
-                                <span class="inline-flex items-center gap-1.5"><i class="h-2.5 w-2.5 rounded-full bg-blue-500" aria-hidden="true"></i>Ocupado</span>
-                                <span class="inline-flex items-center gap-1.5"><i class="h-2.5 w-2.5 rounded-full bg-amber-500" aria-hidden="true"></i>Manutenção</span>
-                                <span class="inline-flex items-center gap-1.5"><i class="h-2.5 w-2.5 rounded-full bg-gray-400" aria-hidden="true"></i>Inativo</span>
+                            <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filtrar leitos por status">
+                                <button type="button" data-filtro-status-mapa="Todos" class="rounded-full border border-elo-teal bg-elo-teal px-3 py-1 text-xs font-medium text-white">Todos</button>
+                                <button type="button" data-filtro-status-mapa="Disponível" class="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-800 hover:bg-emerald-100">Disponíveis</button>
+                                <button type="button" data-filtro-status-mapa="Ocupado" class="rounded-full border border-blue-200 bg-blue-50 px-3 py-1 text-xs font-medium text-blue-800 hover:bg-blue-100">Ocupados</button>
+                                <button type="button" data-filtro-status-mapa="Manutenção" class="rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs font-medium text-amber-800 hover:bg-amber-100">Manutenção</button>
+                                <button type="button" data-filtro-status-mapa="Inativo" class="rounded-full border border-gray-200 bg-gray-100 px-3 py-1 text-xs font-medium text-gray-700 hover:bg-gray-200">Inativos</button>
                             </div>
                         </div>
                         <p id="mensagemMapaAcomodacoes" role="status" aria-live="polite" class="mb-3 hidden text-sm text-gray-500"></p>
@@ -396,20 +493,35 @@ $abaInicial = ($formEnviado && $erro !== '') || in_array($_GET['aba'] ?? null, [
                                                                 }
                                                             ?>
                                                                 <?php if ($leitoMapa['status'] === 'Disponível'): ?>
-                                                                    <button type="button" data-selecionar-leito="<?php echo $leitoMapa['id']; ?>" aria-label="<?php echo appEscape('Selecionar leito ' . $leitoMapa['identificacao'] . ' do quarto ' . $quarto['identificacao'] . ', bloco ' . $bloco['nome']); ?>" class="group w-full rounded-lg border p-3 text-left transition focus:outline-none <?php echo $classesLeito; ?>">
+                                                                    <button type="button" data-leito-card data-leito-status="Disponível" data-drop-leito="<?php echo $leitoMapa['id']; ?>" data-drop-label="<?php echo appEscape($bloco['nome'] . ' › Quarto ' . $quarto['identificacao'] . ' › Leito ' . $leitoMapa['identificacao']); ?>" data-selecionar-leito="<?php echo $leitoMapa['id']; ?>" aria-label="<?php echo appEscape('Selecionar ou soltar acolhido no leito ' . $leitoMapa['identificacao'] . ' do quarto ' . $quarto['identificacao'] . ', bloco ' . $bloco['nome']); ?>" class="group w-full rounded-lg border p-3 text-left transition focus:outline-none <?php echo $classesLeito; ?>">
+                                                                <?php elseif ($leitoMapa['status'] === 'Ocupado'): ?>
+                                                                    <div data-leito-card data-leito-status="Ocupado" draggable="true" data-drag-acolhimento="<?php echo (int) $leitoMapa['acolhimento']; ?>" data-drag-nome="<?php echo appEscape((string) ($leitoMapa['acolhido'] ?? 'Acolhido')); ?>" data-drag-origem-leito="<?php echo $leitoMapa['id']; ?>" title="Arraste para outro leito disponível para remanejar" class="w-full cursor-grab rounded-lg border p-3 transition hover:shadow-md active:cursor-grabbing <?php echo $classesLeito; ?>">
                                                                 <?php else: ?>
-                                                                    <div class="w-full rounded-lg border p-3 <?php echo $classesLeito; ?>">
+                                                                    <div data-leito-card data-leito-status="<?php echo appEscape($leitoMapa['status']); ?>" class="w-full rounded-lg border p-3 <?php echo $classesLeito; ?>">
                                                                 <?php endif; ?>
                                                                     <div class="flex items-start justify-between gap-2">
-                                                                        <span class="flex items-center gap-2 font-semibold"><i class="ph <?php echo $iconeLeito; ?> text-xl" aria-hidden="true"></i> Leito: <?php echo appEscape($leitoMapa['identificacao']); ?></span>
+                                                                        <span class="flex items-center gap-1.5 font-semibold">
+                                                                            <?php if ($leitoMapa['status'] === 'Ocupado'): ?><i class="ph ph-dots-six-vertical text-base opacity-60" aria-hidden="true"></i><?php endif; ?>
+                                                                            <i class="ph <?php echo $iconeLeito; ?> text-xl" aria-hidden="true"></i> Leito: <?php echo appEscape($leitoMapa['identificacao']); ?>
+                                                                        </span>
                                                                         <span class="rounded-full px-2 py-1 text-[11px] font-semibold <?php echo $classesStatus; ?>"><?php echo appEscape($leitoMapa['status']); ?></span>
                                                                     </div>
                                                                     <?php if ($leitoMapa['status'] === 'Ocupado'): ?>
-                                                                        <p class="mt-2 truncate text-sm font-medium"><?php echo appEscape((string) ($leitoMapa['acolhido'] ?? 'Acolhido')); ?></p>
-                                                                        <p class="mt-0.5 text-xs opacity-75">Acolhimento #<?php echo (int) $leitoMapa['acolhimento']; ?> · Desde <?php echo appEscape(date('d/m/Y H:i', strtotime($leitoMapa['inicio']))); ?></p>
+                                                                        <?php $fotoLeitoUrl = !empty($leitoMapa['foto']) && !empty($leitoMapa['idAcolhido']) ? appTabUrl($baseUrl . '/auth/acolhido-foto.php?id=' . (int) $leitoMapa['idAcolhido']) : null; ?>
+                                                                        <div class="mt-2 flex items-center gap-2.5">
+                                                                            <?php if ($fotoLeitoUrl !== null): ?>
+                                                                                <img src="<?php echo appEscape($fotoLeitoUrl); ?>" alt="" class="h-9 w-9 shrink-0 rounded-full border border-blue-200 object-cover">
+                                                                            <?php else: ?>
+                                                                                <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-blue-100 text-blue-700"><i class="ph ph-user text-base" aria-hidden="true"></i></span>
+                                                                            <?php endif; ?>
+                                                                            <div class="min-w-0 flex-1">
+                                                                                <p class="truncate text-sm font-medium"><?php echo appEscape((string) ($leitoMapa['acolhido'] ?? 'Acolhido')); ?></p>
+                                                                                <p class="text-[11px] opacity-75">#<?php echo (int) $leitoMapa['acolhimento']; ?> · Desde <?php echo appEscape(date('d/m/Y', strtotime($leitoMapa['inicio']))); ?></p>
+                                                                            </div>
+                                                                        </div>
                                                                         <?php if ($leitoMapa['estruturaInativa']): ?><p class="mt-1 text-xs font-medium text-amber-800">Atenção: quarto ou bloco inativo</p><?php endif; ?>
                                                                     <?php elseif ($leitoMapa['status'] === 'Disponível'): ?>
-                                                                        <p class="mt-2 text-xs opacity-80">Clique para selecionar este leito</p>
+                                                                        <p class="mt-2 text-xs opacity-80">Clique ou solte um acolhido aqui</p>
                                                                     <?php elseif ($leitoMapa['status'] === 'Manutenção'): ?>
                                                                         <p class="mt-2 text-xs opacity-80">Indisponível para alocação</p>
                                                                     <?php else: ?>
@@ -448,17 +560,134 @@ $abaInicial = ($formEnviado && $erro !== '') || in_array($_GET['aba'] ?? null, [
             const blocks = Array.from(document.querySelectorAll('[data-mapa-bloco]'));
             const noResults = document.getElementById('mapaSemResultados');
             const message = document.getElementById('mensagemMapaAcomodacoes');
+            const statusButtons = Array.from(document.querySelectorAll('[data-filtro-status-mapa]'));
+            const csrfToken = <?php echo json_encode(appCsrfToken(), JSON_THROW_ON_ERROR); ?>;
+            const tabToken = <?php echo json_encode((string) (appCurrentTabToken() ?? ''), JSON_THROW_ON_ERROR); ?>;
+            const urlSucessoMapa = <?php echo json_encode(appTabUrl($urlAtual . '?resultado=remanejado#pesquisa'), JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR); ?>;
+            document.querySelector('[data-reload-mapa]')?.addEventListener('click', (e) => {
+                const icon = e.currentTarget.querySelector('i');
+                icon?.classList.add('animate-spin');
+                const url = new URL(window.location.href);
+                if (url.searchParams.has('resultado')) {
+                    url.searchParams.delete('resultado');
+                    url.searchParams.set('aba', 'pesquisa');
+                    window.location.href = url.toString();
+                } else {
+                    window.location.reload();
+                }
+            });
             const normalize = (value) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('pt-BR');
+            let activeStatusFilter = 'Todos';
 
-            search?.addEventListener('input', () => {
-                const query = normalize(search.value.trim());
-                let visible = 0;
+            const applyMapFilters = () => {
+                const query = normalize((search?.value || '').trim());
+                let visibleBlocks = 0;
                 blocks.forEach((block) => {
-                    const matches = normalize(block.textContent).includes(query);
-                    block.hidden = !matches;
-                    if (matches) visible++;
+                    const cards = Array.from(block.querySelectorAll('[data-leito-card]'));
+                    const blockHeaderMatches = query !== '' && normalize(block.querySelector('summary')?.textContent || '').includes(query);
+                    let visibleCardsInBlock = 0;
+                    cards.forEach((card) => {
+                        const statusOk = activeStatusFilter === 'Todos' || card.dataset.leitoStatus === activeStatusFilter;
+                        const textOk = query === '' || blockHeaderMatches || normalize(card.textContent).includes(query);
+                        const show = statusOk && textOk;
+                        card.hidden = !show;
+                        if (show) visibleCardsInBlock++;
+                    });
+                    const showBlock = cards.length > 0
+                        ? visibleCardsInBlock > 0
+                        : (activeStatusFilter === 'Todos' && (query === '' || normalize(block.textContent).includes(query)));
+                    block.hidden = !showBlock;
+                    if (showBlock) visibleBlocks++;
                 });
-                noResults?.classList.toggle('hidden', visible > 0);
+                noResults?.classList.toggle('hidden', visibleBlocks > 0);
+            };
+
+            search?.addEventListener('input', applyMapFilters);
+            statusButtons.forEach((btn) => {
+                btn.addEventListener('click', () => {
+                    activeStatusFilter = btn.dataset.filtroStatusMapa || 'Todos';
+                    statusButtons.forEach((b) => {
+                        const active = b === btn;
+                        b.classList.toggle('ring-2', active);
+                        b.classList.toggle('ring-elo-teal', active);
+                        b.classList.toggle('ring-offset-1', active);
+                    });
+                    applyMapFilters();
+                });
+            });
+
+            // Drag-and-drop de alocação / remanejamento de leitos
+            let dragPayload = null;
+            document.querySelectorAll('[data-drag-acolhimento]').forEach((el) => {
+                el.addEventListener('dragstart', (e) => {
+                    dragPayload = {
+                        idAcolhimento: el.dataset.dragAcolhimento,
+                        nome: el.dataset.dragNome || 'Acolhido',
+                        origemLeito: el.dataset.dragOrigemLeito || '',
+                    };
+                    el.classList.add('opacity-50');
+                    e.dataTransfer?.setData('text/plain', dragPayload.idAcolhimento);
+                    if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
+                });
+                el.addEventListener('dragend', () => {
+                    el.classList.remove('opacity-50');
+                    dragPayload = null;
+                    document.querySelectorAll('[data-drop-leito]').forEach((t) => {
+                        t.classList.remove('ring-2', 'ring-elo-teal', 'border-dashed', 'scale-[1.02]');
+                    });
+                });
+            });
+
+            document.querySelectorAll('[data-drop-leito]').forEach((target) => {
+                target.addEventListener('dragover', (e) => {
+                    if (!dragPayload) return;
+                    e.preventDefault();
+                    if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+                    target.classList.add('ring-2', 'ring-elo-teal', 'border-dashed', 'scale-[1.02]');
+                });
+                target.addEventListener('dragleave', () => {
+                    target.classList.remove('ring-2', 'ring-elo-teal', 'border-dashed', 'scale-[1.02]');
+                });
+                target.addEventListener('drop', async (e) => {
+                    e.preventDefault();
+                    target.classList.remove('ring-2', 'ring-elo-teal', 'border-dashed', 'scale-[1.02]');
+                    if (!dragPayload) return;
+                    const idAcolhimento = dragPayload.idAcolhimento;
+                    const idLeito = target.dataset.dropLeito;
+                    const destino = target.dataset.dropLabel || 'leito selecionado';
+                    if (!idAcolhimento || !idLeito || dragPayload.origemLeito === idLeito) return;
+
+                    if (message) {
+                        message.textContent = `Alocando ${dragPayload.nome} em ${destino}...`;
+                        message.className = 'mb-3 rounded border border-teal-200 bg-teal-50 px-3 py-2 text-sm text-teal-800';
+                        message.classList.remove('hidden');
+                    }
+                    const body = new FormData();
+                    body.set('csrfToken', csrfToken);
+                    if (tabToken) body.set('tabToken', tabToken);
+                    body.set('acao', 'moverMapa');
+                    body.set('idAcolhimento', idAcolhimento);
+                    body.set('idLeito', idLeito);
+                    try {
+                        const resp = await fetch(window.location.href, {
+                            method: 'POST',
+                            body,
+                            headers: { 'X-Requested-With': 'XMLHttpRequest' },
+                            credentials: 'same-origin',
+                        });
+                        const data = await resp.json();
+                        if (!resp.ok || !data.ok) {
+                            throw new Error(data.message || 'Não foi possível alocar o acolhido.');
+                        }
+                        window.location.href = urlSucessoMapa;
+                    } catch (err) {
+                        if (message) {
+                            message.textContent = err.message || 'Erro ao alocar acolhido no leito.';
+                            message.className = 'mb-3 rounded border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700';
+                            message.classList.remove('hidden');
+                        }
+                    }
+                });
             });
 
             document.querySelectorAll('[data-selecionar-leito]').forEach((button) => {
