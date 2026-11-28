@@ -59,7 +59,7 @@ As tabelas do módulo residem em `db/schema.sql`, com evoluções incrementais v
        │                                │       (inventarioPertences,        (bloco/quarto/leitoSnapshot)
        │                                │        inventarioSaida)
        ├──1:N──► tbFichaMedica          ├──1:N──► tbVisitaAcolhido (situacaoVisita, entrada/saida)
-       ├──1:N──► tbDocumentoAcolhido    └──1:N──► tbSaidaTemporaria (motivo, destino, previsaoRetorno, status)
+       ├──1:N──► tbDocumentoAcolhido    └──1:N──► tbSaidaTemporaria (motivo, destino, statusSaida)
        └──1:N──► tbVisitanteAutorizacao (tipoPermissao ENUM('Autorizado','Restrito / Proibido'))
 ```
 
@@ -112,15 +112,21 @@ Nenhum arquivo sensível de acolhidos é exposto diretamente por URL estática p
 
 ## 3.5 Portaria: Restrições Judiciais, Atrasos e Etiquetas Térmicas
 
-- **Dupla barreira contra visitantes restritos (`controle-visitas.php`):**
-  1. **Front-end (preventivo):** ao mudar o select de acolhido, dispara `POST acao=buscarAutorizacoesAcolhido` e exibe imediatamente os restritos em destaque vermelho e os autorizados como chips clicáveis.
-  2. **Back-end (obrigatório):** antes de inserir ou atualizar uma visita com situação diferente de `Bloqueada / Recusada`, compara nome normalizado (`mb_strtolower`) e documento sanitizado contra `tbVisitanteAutorizacao` (`tipoPermissao = 'Restrito / Proibido' AND ativo = 1`), lançando `InvalidArgumentException` se houver correspondência.
-- **Cálculo de Atraso (`saidas-temporarias.php` e `dashboard-gestao-acolhidos.php`):** uma saída com `statusSaida = 'Fora da casa'` e `previsaoRetorno < NOW()` é classificada em tempo real como **Atrasada**, subindo em prioridade na ordenação e acionando alertas vermelhos na tabela, nos KPIs e no card **Portaria em tempo real** da Dashboard.
-- **Gerador de Etiquetas Térmicas (`etiqueta-portaria.php`):**
-  - Recebe `tipo=visita|saida`, `id=<int>`, `tam=80x50|100x60|58x40|80x80` e opcionalmente `formato=pdf&download=1`.
-  - **Modo HTML/Print:** define `@page { size: Wmm Hmm; margin: 0; }` e tipografia escalada proporcionalmente por faixa de largura, garantindo impressão vetorial de alto contraste (preto `#000` sobre branco `#fff`) via `iframe.contentWindow.print()`.
-  - **Modo PDF:** renderiza versão em tabela compatível com Dompdf usando `setPaper([0, 0, ($w / 25.4) * 72, ($h / 25.4) * 72])` para gerar o PDF nas dimensões milimétricas exatas da bobina.
-  - **Abertura automática:** após `INSERT` bem-sucedido de nova visita (não bloqueada) ou nova saída (*Fora da casa*), o redirect inclui `&etiqueta=<novoId>`, que abre o modal `#modalEtiquetaPortaria` automaticamente, carrega o último tamanho salvo em `localStorage` (`elo_etiqueta_tamanho`) e limpa o parâmetro da URL com `history.replaceState`.
+### Dupla barreira contra visitantes restritos (`controle-visitas.php`)
+
+1. **Front-end (preventivo):** ao mudar o select de acolhido, dispara `POST acao=buscarAutorizacoesAcolhido` e exibe imediatamente os restritos em destaque vermelho e os autorizados como chips clicáveis.
+2. **Back-end (obrigatório):** antes de inserir ou atualizar uma visita com situação diferente de `Bloqueada / Recusada`, compara nome normalizado (`mb_strtolower`) e documento sanitizado contra `tbVisitanteAutorizacao` (`tipoPermissao = 'Restrito / Proibido' AND ativo = 1`), lançando `InvalidArgumentException` se houver correspondência.
+
+### Cálculo de Atraso (`saidas-temporarias.php` e `dashboard-gestao-acolhidos.php`)
+
+Uma saída com `statusSaida = 'Fora da casa'` e `previsaoRetorno < NOW()` é classificada em tempo real como **Atrasada**, subindo em prioridade na ordenação e acionando alertas vermelhos na tabela, nos KPIs e no card **Portaria em tempo real** da Dashboard.
+
+### Gerador de Etiquetas Térmicas (`etiqueta-portaria.php`)
+
+- Recebe `tipo=visita|saida`, `id=<int>`, `tam=80x50|100x60|58x40|80x80` e opcionalmente `formato=pdf&download=1`.
+- **Modo HTML/Print:** define `@page { size: Wmm Hmm; margin: 0; }` e tipografia escalada proporcionalmente por faixa de largura, garantindo impressão vetorial de alto contraste (preto `#000` sobre branco `#fff`) via `iframe.contentWindow.print()`.
+- **Modo PDF:** renderiza versão em tabela compatível com Dompdf usando `setPaper([0, 0, ($w / 25.4) * 72, ($h / 25.4) * 72])` para gerar o PDF nas dimensões milimétricas exatas da bobina.
+- **Abertura automática:** após `INSERT` bem-sucedido de nova visita (não bloqueada) ou nova saída (*Fora da casa*), o redirect inclui `&etiqueta=<novoId>`, que abre o modal `#modalEtiquetaPortaria` automaticamente, carrega o último tamanho salvo em `localStorage` (`elo_etiqueta_tamanho`) e limpa o parâmetro da URL com `history.replaceState`.
 
 ---
 
