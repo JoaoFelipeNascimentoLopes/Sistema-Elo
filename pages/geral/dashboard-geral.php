@@ -36,30 +36,39 @@ $instituicao = $pdo->query(
 $nomeInstituicao = trim((string) ($instituicao['nomeFantasia'] ?? ''))
     ?: trim((string) ($instituicao['razaoSocial'] ?? ''));
 
-$acolhidosResumo = $pdo->query(
-    'SELECT
-        (SELECT COUNT(*) FROM tbAcolhido) AS totalCadastrados,
-        (SELECT COUNT(*) FROM tbAcolhimento WHERE dataSaida IS NULL) AS acolhimentosAtivos'
-)->fetch(PDO::FETCH_ASSOC) ?: ['totalCadastrados' => 0, 'acolhimentosAtivos' => 0];
+$moduloAcolhidosAtivo = appModuleEnabled('gestao-acolhidos');
+$acolhidosResumo = ['totalCadastrados' => 0, 'acolhimentosAtivos' => 0];
+$leitosAtivos = 0;
+$leitosOcupados = 0;
+$leitosDisponiveis = 0;
+$leitosManutencao = 0;
+$taxaOcupacao = 0;
+if ($moduloAcolhidosAtivo) {
+    $acolhidosResumo = $pdo->query(
+        'SELECT
+            (SELECT COUNT(*) FROM tbAcolhido) AS totalCadastrados,
+            (SELECT COUNT(*) FROM tbAcolhimento WHERE dataSaida IS NULL) AS acolhimentosAtivos'
+    )->fetch(PDO::FETCH_ASSOC) ?: ['totalCadastrados' => 0, 'acolhimentosAtivos' => 0];
 
-$leitosResumo = $pdo->query(
-    "SELECT
-        COUNT(*) AS totalLeitos,
-        COALESCE(SUM(CASE WHEN l.statusLeito = 'Ativo' AND q.ativo = 1 AND b.ativo = 1 THEN 1 ELSE 0 END), 0) AS leitosAtivos,
-        COALESCE(SUM(CASE WHEN l.statusLeito = 'Manutenção' THEN 1 ELSE 0 END), 0) AS leitosManutencao,
-        COALESCE(SUM(CASE WHEN l.statusLeito = 'Ativo' AND q.ativo = 1 AND b.ativo = 1 AND EXISTS (
-            SELECT 1 FROM tbAcomodacaoAcolhido ac WHERE ac.idLeito = l.idLeito AND ac.fimEm IS NULL
-        ) THEN 1 ELSE 0 END), 0) AS leitosOcupados
-     FROM tbLeito l
-     INNER JOIN tbQuarto q ON q.idQuarto = l.idQuarto
-     INNER JOIN tbBloco b ON b.idBloco = q.idBloco"
-)->fetch(PDO::FETCH_ASSOC) ?: ['totalLeitos' => 0, 'leitosAtivos' => 0, 'leitosManutencao' => 0, 'leitosOcupados' => 0];
+    $leitosResumo = $pdo->query(
+        "SELECT
+            COUNT(*) AS totalLeitos,
+            COALESCE(SUM(CASE WHEN l.statusLeito = 'Ativo' AND q.ativo = 1 AND b.ativo = 1 THEN 1 ELSE 0 END), 0) AS leitosAtivos,
+            COALESCE(SUM(CASE WHEN l.statusLeito = 'Manutenção' THEN 1 ELSE 0 END), 0) AS leitosManutencao,
+            COALESCE(SUM(CASE WHEN l.statusLeito = 'Ativo' AND q.ativo = 1 AND b.ativo = 1 AND EXISTS (
+                SELECT 1 FROM tbAcomodacaoAcolhido ac WHERE ac.idLeito = l.idLeito AND ac.fimEm IS NULL
+            ) THEN 1 ELSE 0 END), 0) AS leitosOcupados
+         FROM tbLeito l
+         INNER JOIN tbQuarto q ON q.idQuarto = l.idQuarto
+         INNER JOIN tbBloco b ON b.idBloco = q.idBloco"
+    )->fetch(PDO::FETCH_ASSOC) ?: ['totalLeitos' => 0, 'leitosAtivos' => 0, 'leitosManutencao' => 0, 'leitosOcupados' => 0];
 
-$leitosAtivos = (int) $leitosResumo['leitosAtivos'];
-$leitosOcupados = (int) $leitosResumo['leitosOcupados'];
-$leitosDisponiveis = max(0, $leitosAtivos - $leitosOcupados);
-$leitosManutencao = (int) $leitosResumo['leitosManutencao'];
-$taxaOcupacao = $leitosAtivos > 0 ? round(($leitosOcupados / $leitosAtivos) * 100) : 0;
+    $leitosAtivos = (int) $leitosResumo['leitosAtivos'];
+    $leitosOcupados = (int) $leitosResumo['leitosOcupados'];
+    $leitosDisponiveis = max(0, $leitosAtivos - $leitosOcupados);
+    $leitosManutencao = (int) $leitosResumo['leitosManutencao'];
+    $taxaOcupacao = $leitosAtivos > 0 ? round(($leitosOcupados / $leitosAtivos) * 100) : 0;
+}
 
 $equipeResumo = $pdo->query(
     "SELECT
@@ -316,20 +325,22 @@ $acoesAuditoriaLabels = [
                     </div>
                 </header>
 
-                <section aria-label="Indicadores gerais" class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                    <article class="relative overflow-hidden rounded-2xl bg-gradient-to-br from-teal-800 to-teal-600 p-5 text-white shadow-sm">
-                        <div class="absolute -right-7 -top-8 h-32 w-32 rounded-full bg-white/10"></div>
-                        <div class="relative flex items-start justify-between">
-                            <div>
-                                <p class="text-sm font-medium text-teal-50">Acolhidos ativos</p>
-                                <p class="mt-2.5 text-3xl font-bold tabular-nums"><?php echo (int) $acolhidosResumo['acolhimentosAtivos']; ?></p>
-                                <p class="mt-2 text-xs text-teal-100">
-                                    <?php echo (int) $acolhidosResumo['totalCadastrados']; ?> cadastrado(s) · <?php echo (int) $taxaOcupacao; ?>% dos leitos ocupados
-                                </p>
+                <section aria-label="Indicadores gerais" class="grid gap-4 sm:grid-cols-2 <?php echo $moduloAcolhidosAtivo ? 'xl:grid-cols-4' : 'xl:grid-cols-3'; ?>">
+                    <?php if ($moduloAcolhidosAtivo): ?>
+                        <article class="relative overflow-hidden rounded-2xl bg-gradient-to-br from-teal-800 to-teal-600 p-5 text-white shadow-sm">
+                            <div class="absolute -right-7 -top-8 h-32 w-32 rounded-full bg-white/10"></div>
+                            <div class="relative flex items-start justify-between">
+                                <div>
+                                    <p class="text-sm font-medium text-teal-50">Acolhidos ativos</p>
+                                    <p class="mt-2.5 text-3xl font-bold tabular-nums"><?php echo (int) $acolhidosResumo['acolhimentosAtivos']; ?></p>
+                                    <p class="mt-2 text-xs text-teal-100">
+                                        <?php echo (int) $acolhidosResumo['totalCadastrados']; ?> cadastrado(s) · <?php echo (int) $taxaOcupacao; ?>% dos leitos ocupados
+                                    </p>
+                                </div>
+                                <span class="rounded-xl bg-white/15 p-3"><i class="ph ph-users text-2xl" aria-hidden="true"></i></span>
                             </div>
-                            <span class="rounded-xl bg-white/15 p-3"><i class="ph ph-users text-2xl" aria-hidden="true"></i></span>
-                        </div>
-                    </article>
+                        </article>
+                    <?php endif; ?>
 
                     <article class="rounded-2xl border border-slate-100 bg-white p-5 shadow-sm">
                         <div class="flex items-start justify-between">
@@ -681,39 +692,41 @@ $acoesAuditoriaLabels = [
                             <?php endif; ?>
                         </article>
 
-                        <article class="rounded-2xl border border-slate-100 bg-white p-5 shadow-sm">
-                            <div class="flex items-center justify-between gap-2">
-                                <h2 class="font-bold text-slate-900">Ocupação de Leitos</h2>
-                                <?php if (appCanAccess('gestao-acolhidos.movimentacoes/acomodacoes-acolhidos', $usuarioAtual)): ?>
-                                    <a href="<?php echo appEscape(appTabUrl($baseUrl . '/pages/gestao-acolhidos/movimentacoes/acomodacoes-acolhidos.php')); ?>"
-                                       class="text-xs font-semibold text-teal-700 hover:text-teal-900">Ver mapa</a>
-                                <?php endif; ?>
-                            </div>
-                            <div class="mt-4 flex items-end justify-between">
-                                <div>
-                                    <p class="text-xs text-slate-500">Ocupados / Ativos</p>
-                                    <p class="mt-0.5 text-2xl font-bold tabular-nums text-slate-900"><?php echo $leitosOcupados; ?> / <?php echo $leitosAtivos; ?></p>
+                        <?php if ($moduloAcolhidosAtivo): ?>
+                            <article class="rounded-2xl border border-slate-100 bg-white p-5 shadow-sm">
+                                <div class="flex items-center justify-between gap-2">
+                                    <h2 class="font-bold text-slate-900">Ocupação de Leitos</h2>
+                                    <?php if (appCanAccess('gestao-acolhidos.movimentacoes/acomodacoes-acolhidos', $usuarioAtual)): ?>
+                                        <a href="<?php echo appEscape(appTabUrl($baseUrl . '/pages/gestao-acolhidos/movimentacoes/acomodacoes-acolhidos.php')); ?>"
+                                           class="text-xs font-semibold text-teal-700 hover:text-teal-900">Ver mapa</a>
+                                    <?php endif; ?>
                                 </div>
-                                <span class="text-sm font-bold <?php echo $taxaOcupacao >= 90 ? 'text-rose-700' : 'text-teal-700'; ?>"><?php echo (int) $taxaOcupacao; ?>%</span>
-                            </div>
-                            <div class="mt-3 h-2.5 overflow-hidden rounded-full bg-slate-100">
-                                <div class="h-full rounded-full <?php echo $taxaOcupacao >= 90 ? 'bg-rose-500' : 'bg-teal-600'; ?>" style="width: <?php echo min(100, (int) $taxaOcupacao); ?>%"></div>
-                            </div>
-                            <div class="mt-4 grid grid-cols-3 gap-2 text-center text-xs">
-                                <div class="rounded-lg bg-emerald-50 p-2">
-                                    <p class="font-bold text-emerald-800"><?php echo $leitosDisponiveis; ?></p>
-                                    <p class="text-emerald-700">Disponíveis</p>
+                                <div class="mt-4 flex items-end justify-between">
+                                    <div>
+                                        <p class="text-xs text-slate-500">Ocupados / Ativos</p>
+                                        <p class="mt-0.5 text-2xl font-bold tabular-nums text-slate-900"><?php echo $leitosOcupados; ?> / <?php echo $leitosAtivos; ?></p>
+                                    </div>
+                                    <span class="text-sm font-bold <?php echo $taxaOcupacao >= 90 ? 'text-rose-700' : 'text-teal-700'; ?>"><?php echo (int) $taxaOcupacao; ?>%</span>
                                 </div>
-                                <div class="rounded-lg bg-blue-50 p-2">
-                                    <p class="font-bold text-blue-800"><?php echo $leitosOcupados; ?></p>
-                                    <p class="text-blue-700">Ocupados</p>
+                                <div class="mt-3 h-2.5 overflow-hidden rounded-full bg-slate-100">
+                                    <div class="h-full rounded-full <?php echo $taxaOcupacao >= 90 ? 'bg-rose-500' : 'bg-teal-600'; ?>" style="width: <?php echo min(100, (int) $taxaOcupacao); ?>%"></div>
                                 </div>
-                                <div class="rounded-lg bg-amber-50 p-2">
-                                    <p class="font-bold text-amber-800"><?php echo $leitosManutencao; ?></p>
-                                    <p class="text-amber-700">Manutenção</p>
+                                <div class="mt-4 grid grid-cols-3 gap-2 text-center text-xs">
+                                    <div class="rounded-lg bg-emerald-50 p-2">
+                                        <p class="font-bold text-emerald-800"><?php echo $leitosDisponiveis; ?></p>
+                                        <p class="text-emerald-700">Disponíveis</p>
+                                    </div>
+                                    <div class="rounded-lg bg-blue-50 p-2">
+                                        <p class="font-bold text-blue-800"><?php echo $leitosOcupados; ?></p>
+                                        <p class="text-blue-700">Ocupados</p>
+                                    </div>
+                                    <div class="rounded-lg bg-amber-50 p-2">
+                                        <p class="font-bold text-amber-800"><?php echo $leitosManutencao; ?></p>
+                                        <p class="text-amber-700">Manutenção</p>
+                                    </div>
                                 </div>
-                            </div>
-                        </article>
+                            </article>
+                        <?php endif; ?>
 
                         <?php if ($financeiroResumo !== null): ?>
                             <article class="rounded-2xl border border-slate-100 bg-white p-5 shadow-sm">

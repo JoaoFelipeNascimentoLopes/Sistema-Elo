@@ -78,7 +78,66 @@ function appBaseUrl(): string
     return rtrim(str_replace(DIRECTORY_SEPARATOR, '/', substr($projectRoot, strlen($documentRoot))), '/');
 }
 
-function appPageCatalog(): array
+function appEnabledModules(): ?array
+{
+    static $loaded = false;
+    static $enabledModules = null;
+
+    if ($loaded) {
+        return $enabledModules;
+    }
+    $loaded = true;
+
+    $configPath = __DIR__ . '/../config/modulos.php';
+    if (!is_file($configPath)) {
+        // Sem arquivo de restrição local: todos os módulos disponíveis ficam ativos (ex.: dev local)
+        $enabledModules = null;
+        return null;
+    }
+
+    $configured = require $configPath;
+    if (!is_array($configured)) {
+        $enabledModules = ['geral'];
+        return $enabledModules;
+    }
+
+    $normalized = [];
+    foreach ($configured as $entry) {
+        if (!is_string($entry)) {
+            continue;
+        }
+        $slug = trim($entry);
+        if ($slug === '*') {
+            $enabledModules = null;
+            return null;
+        }
+        if ($slug !== '' && preg_match('/^[A-Za-z0-9_-]+$/', $slug)) {
+            $normalized[$slug] = true;
+        }
+    }
+
+    // O módulo 'geral' é o núcleo obrigatório do sistema (login, usuários, perfis e auditoria)
+    $normalized['geral'] = true;
+    $enabledModules = array_keys($normalized);
+
+    return $enabledModules;
+}
+
+function appModuleEnabled(string $moduleKey): bool
+{
+    if ($moduleKey === 'geral' || $moduleKey === 'instituicao' || $moduleKey === 'auth') {
+        return true;
+    }
+
+    $enabled = appEnabledModules();
+    if ($enabled === null) {
+        return true;
+    }
+
+    return in_array($moduleKey, $enabled, true);
+}
+
+function appPageCatalog(bool $onlyEnabled = true): array
 {
     $base = appBaseUrl();
     $pagesRoot = realpath(__DIR__ . '/../pages');
@@ -175,6 +234,9 @@ function appPageCatalog(): array
 
         $moduleKey = $moduleDirectory->getFilename();
         if (!preg_match('/^[A-Za-z0-9_-]+$/', $moduleKey)) {
+            continue;
+        }
+        if ($onlyEnabled && !appModuleEnabled($moduleKey)) {
             continue;
         }
         $modulePath = $moduleDirectory->getRealPath();
@@ -341,6 +403,9 @@ function appCanAccess(string $pageKey, ?array $user = null): bool
     }
 
     [$module, $page] = array_pad(explode('.', $pageKey, 2), 2, '');
+    if (!appModuleEnabled($module)) {
+        return false;
+    }
     $permissions = $user['permissoes'];
 
     return in_array('*', $permissions['*'] ?? [], true)
@@ -471,6 +536,12 @@ function appRequirePage(string $pageKey): array
     if ((int) $user['mustChangePassword'] === 1 && $_SERVER['REQUEST_METHOD'] === 'POST') {
         http_response_code(403);
         exit('Altere sua senha no modal obrigatório antes de executar esta ação.');
+    }
+
+    [$requiredModule] = array_pad(explode('.', $pageKey, 2), 2, '');
+    if (!appModuleEnabled($requiredModule)) {
+        http_response_code(403);
+        exit('Módulo não habilitado para esta instância do sistema.');
     }
 
     if (!appCanAccess($pageKey, $user)) {

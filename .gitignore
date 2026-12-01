@@ -1,3 +1,6 @@
 /vendor/
 /uploads/
 /logs/
+/config/modulos.php
+/db/conexao.local.php
+/docs/.pdf-tmp/

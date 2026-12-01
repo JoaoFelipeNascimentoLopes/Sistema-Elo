@@ -881,22 +881,24 @@ $badgeStatus = static fn(string $s): string => match ($s) {
                             <div id="sugestoes-colab-plantao" data-combo-results data-preserve-case role="listbox" class="absolute z-20 mt-1 hidden max-h-56 w-full overflow-y-auto rounded border border-gray-200 bg-white shadow-lg"></div>
                             <p data-combo-message role="status" aria-live="polite" class="mt-1 text-xs text-gray-500">Abra a lista ou digite ID/nome.</p>
                         </div>
-                        <div class="relative" data-ajax-combo="buscarAcolhidos">
-                            <label for="acolhidoPlantaoPesquisa" class="block text-sm font-medium text-gray-700">Acolhido relacionado (opcional)</label>
-                            <span class="mt-1 flex">
-                                <input id="acolhidoPlantaoPesquisa" type="search" data-combo-input autocomplete="off"
-                                       role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="sugestoes-acolhido-plantao"
-                                       value="<?php echo appEscape($acolhidoLabel); ?>" placeholder="ID ou nome do acolhido..."
-                                       class="min-w-0 flex-1 rounded-l border border-r-0 border-gray-300 px-3 py-2 text-sm">
-                                <button type="button" data-combo-toggle aria-label="Mostrar acolhidos"
-                                        class="inline-flex h-[42px] w-10 shrink-0 items-center justify-center rounded-r border border-gray-300 bg-gray-50 text-gray-600 hover:bg-gray-100">
-                                    <i class="ph ph-caret-down" aria-hidden="true"></i>
-                                </button>
-                            </span>
-                            <input type="hidden" name="idAcolhido" data-combo-id value="<?php echo $idAcolhidoForm ?: ''; ?>">
-                            <div id="sugestoes-acolhido-plantao" data-combo-results data-preserve-case role="listbox" class="absolute z-20 mt-1 hidden max-h-56 w-full overflow-y-auto rounded border border-gray-200 bg-white shadow-lg"></div>
-                            <p data-combo-message role="status" aria-live="polite" class="mt-1 text-xs text-gray-500">Abra a lista ou digite ID/nome.</p>
-                        </div>
+                        <?php if (appModuleEnabled('gestao-acolhidos')): ?>
+                            <div class="relative" data-ajax-combo="buscarAcolhidos">
+                                <label for="acolhidoPlantaoPesquisa" class="block text-sm font-medium text-gray-700">Acolhido relacionado (opcional)</label>
+                                <span class="mt-1 flex">
+                                    <input id="acolhidoPlantaoPesquisa" type="search" data-combo-input autocomplete="off"
+                                           role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="sugestoes-acolhido-plantao"
+                                           value="<?php echo appEscape($acolhidoLabel); ?>" placeholder="ID ou nome do acolhido..."
+                                           class="min-w-0 flex-1 rounded-l border border-r-0 border-gray-300 px-3 py-2 text-sm">
+                                    <button type="button" data-combo-toggle aria-label="Mostrar acolhidos"
+                                            class="inline-flex h-[42px] w-10 shrink-0 items-center justify-center rounded-r border border-gray-300 bg-gray-50 text-gray-600 hover:bg-gray-100">
+                                        <i class="ph ph-caret-down" aria-hidden="true"></i>
+                                    </button>
+                                </span>
+                                <input type="hidden" name="idAcolhido" data-combo-id value="<?php echo $idAcolhidoForm ?: ''; ?>">
+                                <div id="sugestoes-acolhido-plantao" data-combo-results data-preserve-case role="listbox" class="absolute z-20 mt-1 hidden max-h-56 w-full overflow-y-auto rounded border border-gray-200 bg-white shadow-lg"></div>
+                                <p data-combo-message role="status" aria-live="polite" class="mt-1 text-xs text-gray-500">Abra a lista ou digite ID/nome.</p>
+                            </div>
+                        <?php endif; ?>
                     </fieldset>
 
                     <fieldset class="grid gap-4 rounded-lg border border-gray-200 p-4 md:grid-cols-3">
