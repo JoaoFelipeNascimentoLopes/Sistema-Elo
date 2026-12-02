@@ -685,15 +685,11 @@ $mensagensResultado = [
                         <table class="w-full min-w-[1050px] text-left text-sm">
                             <thead><tr class="border-b bg-gray-50 text-gray-600">
                                 <th class="p-3">Acolhido</th><th class="p-3">Entrada</th><th class="p-3">Saída</th>
-                                <th class="p-3">Motivo da entrada</th><th class="p-3">Pertences</th>
+                                <th class="p-3">Motivo da entrada</th>
                                 <th class="p-3">Auditoria</th><th class="p-3">Ações</th>
                             </tr></thead>
                             <tbody id="listaAcolhimentos">
                                 <?php foreach ($acolhimentos as $acolhimento): ?>
-                                    <?php
-                                    $itensInventario = $lerInventario((string) $acolhimento['inventarioPertences']);
-                                    $itensSaida = $lerInventario($acolhimento['inventarioSaida'] ?? null);
-                                    ?>
                                     <tr class="border-b hover:bg-gray-50">
                                         <td class="p-3 font-medium text-gray-800">
                                             <?php echo appEscape((string) $acolhimento['nomeCompleto']); ?>
@@ -708,12 +704,6 @@ $mensagensResultado = [
                                             <?php endif; ?>
                                         </td>
                                         <td class="max-w-sm whitespace-normal p-3"><?php echo appEscape((string) $acolhimento['motivoEntrada']); ?></td>
-                                        <td class="whitespace-nowrap p-3 text-xs">
-                                            <p><?php echo count($itensInventario); ?> entrada</p>
-                                            <?php if ($acolhimento['dataSaida'] !== null): ?>
-                                                <p class="text-indigo-700"><?php echo count($itensSaida); ?> saída</p>
-                                            <?php endif; ?>
-                                        </td>
                                         <td class="min-w-72 p-3 text-xs text-gray-600">
                                             <p><span class="font-medium text-gray-700">Criado:</span> <?php echo appEscape($formatarAuditoria($acolhimento['criadoPorId'], $acolhimento['criadoPor'], $acolhimento['criadoEm'])); ?></p>
                                             <p class="mt-1"><span class="font-medium text-gray-700">Alterado:</span> <?php echo appEscape($formatarAuditoria($acolhimento['alteradoPorId'], $acolhimento['alteradoPor'], $acolhimento['atualizadoEm'])); ?></p>
@@ -757,7 +747,7 @@ $mensagensResultado = [
                                     </tr>
                                 <?php endforeach; ?>
                                 <?php if (!$acolhimentos): ?>
-                                    <tr><td colspan="7" class="px-3 py-10 text-center text-gray-500">Ainda não há acolhimentos registrados.</td></tr>
+                                    <tr><td colspan="6" class="px-3 py-10 text-center text-gray-500">Ainda não há acolhimentos registrados.</td></tr>
                                 <?php endif; ?>
                             </tbody>
                         </table>

@@ -19,7 +19,7 @@
 
 ## Sobre o Projeto
 
-O **Sistema Elo** é uma aplicação web desenvolvida para centralizar e organizar a rotina administrativa, financeira e assistencial de **casas de acolhimento**. A plataforma oferece controle de acesso granular por perfis, gestão de equipe e voluntários (com foto e emissão de crachás), mapa interativo de escala de plantões, agenda institucional integrada, controle de documentos e certidões com alertas de vencimento, livro de plantão com mural de avisos, trilha de auditoria centralizada com espelhamento em `.log`, gestão financeira completa (incluindo metas orçamentárias e recibos de doação), acompanhamento de acolhidos, fichas médicas, ocupação de leitos e geração de relatórios personalizados em PDF.
+O **Sistema Elo** é uma aplicação web desenvolvida para centralizar e organizar a rotina administrativa, financeira, de estoque e assistencial de **casas de acolhimento**. A plataforma oferece controle de acesso granular por perfis, licenciamento modular por cliente, gestão de equipe e voluntários (com foto e emissão de crachás), mapa interativo de escala de plantões, agenda institucional integrada, controle de documentos e certidões com alertas de vencimento, livro de plantão com mural de avisos, trilha de auditoria centralizada com espelhamento em `.log`, gestão financeira completa (incluindo metas orçamentárias e recibos de doação), controle completo de estoque e farmácia (com perfis dinâmicos, fator de conversão de embalagens, lotes/validade FEFO, etiquetas térmicas, balanço físico e lista de reposição), acompanhamento de acolhidos, fichas médicas, ocupação de leitos e geração de relatórios personalizados em PDF.
 
 ---
 
@@ -54,7 +54,7 @@ O **Sistema Elo** é uma aplicação web desenvolvida para centralizar e organiz
 ### Módulo Geral
 
 - **Dashboard**
-  - **Dashboard Geral:** visão executiva integrada com layout dinâmico em duas colunas, indicadores de acolhidos ativos, ocupação de leitos, equipe/voluntários, pendências do plantão, usuários e alertas de segurança, **Plantonistas de Hoje**, **Próximos Eventos da Agenda** (com destaque automático *"Você está envolvido"* para o usuário logado vinculado a colaborador), alertas de **Documentos e Certidões** (vencidos / vencendo em breve), mural de avisos fixados, atividade recente de auditoria posicionada dinamicamente logo abaixo do mural, resumo financeiro do mês (respeitando permissões) e atalhos rápidos.
+  - **Dashboard Geral:** visão executiva integrada com layout dinâmico em duas colunas, indicadores de acolhidos ativos, ocupação de leitos, equipe/voluntários, pendências do plantão, usuários e alertas de segurança, **Plantonistas de Hoje**, **Próximos Eventos da Agenda** (com destaque automático *"Você está envolvido"* para o usuário logado vinculado a colaborador), alertas de **Documentos e Certidões** (vencidos / vencendo em breve), mural de avisos fixados, atividade recente de auditoria posicionada dinamicamente logo abaixo do mural, resumo financeiro do mês, card de saúde e alertas de **Estoque e Suprimentos** (respeitando licenciamento modular e permissões) e atalhos rápidos.
 - **Cadastros**
   - **Usuários:** inclusão, edição, ativação/inativação, bloqueio de acesso, definição de perfil, troca forçada de senha e tempo de expiração da sessão.
   - **Perfis de Acesso:** gerenciamento completo de perfis com matriz de permissões por módulo, categoria e tela (com seleção em lote por módulo).
@@ -136,10 +136,31 @@ O **Sistema Elo** é uma aplicação web desenvolvida para centralizar e organiz
 
 ---
 
+### Módulo Estoque
+
+- **Dashboard**
+  - **Dashboard de Estoque:** painel executivo com 5 KPIs (**saúde do estoque %**, ruptura/repor, alertas de validade FEFO, movimentações no mês e listas de reposição em aberto), gráfico comparativo de **6 meses (entradas × saídas)**, fila de **alertas de validade FEFO**, prioridades de reposição já sugeridas em embalagens, saúde por categoria, listas abertas, resumo do último balanço físico e feed das últimas movimentações.
+- **Cadastros**
+  - **Categorias de Estoque (Perfil Dinâmico):** nome livre definido pela instituição vinculado a um perfil de comportamento (`Insumo Geral`, `Medicamento`, `Alimento`, `Higiene / Limpeza`, `Vestuário / Enxoval` ou `Material de Enfermagem`) com regras padrão de validade e acesso restrito.
+  - **Locais de Armazenagem:** organização dos ambientes físicos (*Farmácia / Enfermaria*, *Despensa / Cozinha*, *Almoxarifado Geral*, *Geladeira / Câmara Fria*, *Rouparia*, etc.) com contagem de itens vinculados.
+  - **Itens e Suprimentos:** formulário contextual dinâmico que adapta rótulos e blocos conforme o perfil da categoria (ex.: **Dados Farmacêuticos** para Medicamentos, **Conservação** para Alimentos/Medicamentos, **Tamanho/Medida** para Vestuário), suporte a **leitor de código de barras USB (EAN)**, **conversão de embalagem de entrada × unidade de consumo** (ex.: `1 cx = 20 comp` com exibição amigável `59 comp` / `2 cx + 19 comp`) e modal **Ficha Completa**.
+- **Movimentações**
+  - **Entradas de Materiais:** lançamento multi-itens transacional (`Doação`, `Compra`, `Devolução`, `Transferência`, `Outro`) com leitor EAN, conversão automática de embalagens, controle de lotes e validades, vínculo opcional com Doadores/Fornecedores do Financeiro, trava de segurança no responsável pelo recebimento (editável apenas por Administrador Global), estorno seguro, **Comprovante A4 de Recebimento** e **Etiquetas Térmicas 80 × 50 mm de Lote e Validade**.
+  - **Saídas e Requisições de Materiais:** baixa multi-itens transacional (`Consumo Interno`, `Dispensação / Acolhido`, `Transferência`, `Perda / Avaria`, `Vencimento / Descarte`, `Outro`) com **baixa automática FEFO** (*First Expired, First Out*) ou escolha manual de lote, bloqueio contra saldo negativo, **Comprovante de Requisição** e estorno com devolução aos lotes.
+  - **Inventário / Balanço Físico:** conferência física por recorte (Local/Categoria), folha de prancheta, cálculo de divergência ao vivo (*OK*, *Sobra* ou *Falta*), ajuste transacional automático de saldos/lotes e **Ata Oficial de Balanço Físico em PDF (Dompdf)** com índice de **acuracidade do inventário (%)**.
+  - **Lista de Reposição:** sugestão inteligente em embalagens fechadas para itens zerados, abaixo do mínimo ou vencendo em 30 dias, com **histórico salvo em banco**, controle de status (*Aberta*, *Em andamento*, *Atendida*, *Cancelada*), comparativo *saldo no pedido × saldo hoje*, **cópia formatada para WhatsApp** em 1 clique e **PDF oficial**.
+- **Relatórios**
+  - Categorias de Estoque (configurável em PDF)
+  - Locais de Armazenagem (configurável em PDF)
+  - **Posição Atual de Estoque:** relatório executivo com cabeçalho institucional, KPIs, síntese por categoria, prioridades de reposição em embalagens, agrupamento flexível, **modo folha de conferência física (prancheta)** e PDF (Dompdf)
+  - **Extrato de Movimentações / Kardex:** rastreabilidade cronológica por período, item (`Kardex`), categoria, tipo, finalidade e colaborador com *Saldo Antes → Depois* e PDF (Dompdf)
+  - **Controle de Validades e Lotes (FEFO):** agrupamento automático por urgência (*Vencidos*, *Até 30 dias*, *31 a 60 dias*, *No prazo*) e PDF (Dompdf)
+
+---
+
 ### Módulos Previstos / Em Estruturação
 
 - **Atendimento** (`pages/atendimento/`): estrutura de navegação, permissões e dashboard inicial prontos para desenvolvimento.
-- **Estoque** (`pages/estoque/`): módulo previsto no catálogo de permissões e estrutura de pastas.
 
 ---
 
@@ -156,7 +177,12 @@ A pasta `docs/` organiza os manuais de uso e materiais de apoio por módulo do s
 - **Gestão de Acolhidos:**
   - **Manual do Usuário:** [Markdown](./docs/gestao-acolhidos/manual-modulo-gestao-acolhidos.md) · [PDF](./docs/gestao-acolhidos/manual-modulo-gestao-acolhidos.pdf) — guia prático de operação do Dashboard, cadastro de acolhidos (webcam, ficha médica, documentos pessoais, linha do tempo e prontuário PDF), estrutura física, acolhimentos com inventário/termos, mapa drag-and-drop de leitos, controle de visitas, saídas temporárias, etiquetas térmicas e relatórios.
   - **Documentação Técnica (Desenvolvedor):** [Markdown](./docs/gestao-acolhidos/documentacao-tecnica-gestao-acolhidos.md) · [PDF](./docs/gestao-acolhidos/documentacao-tecnica-gestao-acolhidos.pdf) — arquitetura, modelagem das 11 tabelas, storage privado, prontuário GD+Dompdf, mapa transacional `FOR UPDATE`, portaria com restrições judiciais e motor de etiquetas térmicas.
-- Demais subpastas preparadas: `docs/atendimento/` e `docs/estoque/`.
+- **Estoque:**
+  - **Manual do Usuário:** [Markdown](./docs/estoque/manual-modulo-estoque.md) · [PDF](./docs/estoque/manual-modulo-estoque.pdf) — guia prático do Dashboard de Estoque, cadastros dinâmicos (perfis de categoria, locais e itens com fator de conversão de embalagem), entradas com etiquetas térmicas, saídas FEFO, inventário/ata PDF, lista de reposição salva (WhatsApp/PDF) e relatórios gerenciais.
+  - **Documentação Técnica (Desenvolvedor):** [Markdown](./docs/estoque/documentacao-tecnica-estoque.md) · [PDF](./docs/estoque/documentacao-tecnica-estoque.pdf) — arquitetura, modelagem das 10 tabelas, migrations incrementais (`db/migrate.php`), componente global de combobox pesquisável (`ID - Nome`), motor transacional `FOR UPDATE` + FEFO, etiquetas térmicas e PDFs Dompdf.
+- **Arquitetura Modular e Licenciamento:**
+  - **Guia de Criação e Gestão de Módulos:** [Markdown](./docs/guia-criacao-e-gestao-de-modulos.md) · [PDF](./docs/guia-criacao-e-gestao-de-modulos.pdf) — habilitação/desabilitação de módulos por cliente (`config/modulos.php`) e passo a passo para criar novos módulos.
+- Subpasta preparada para o próximo módulo: `docs/atendimento/`.
 
 ---
 
@@ -169,15 +195,17 @@ Sistema_Elo/
 │   ├── imgs/                 # Logotipo e imagens estáticas
 │   └── js/                   # Scripts de interface, sessões por aba, drawer móvel, paginação global, tema, combobox e Tailwind config
 ├── auth/                     # Login, logout, troca de senha, tema por login, RBAC, auditoria global (.log/retenção) e entrega segura de fotos e documentos
-├── components/               # Navbar e sidebar unificados responsivos, toasts, modais e motor de relatórios
+├── components/               # Navbar e sidebar unificados responsivos, combobox pesquisável (ID - Nome), toasts, modais e motor de relatórios
+├── config/                   # Configuração opcional de módulos habilitados por cliente (modulos.example.php)
 ├── db/
 │   ├── migrations/           # Scripts SQL incrementais de evolução do banco
 │   ├── conexao.php           # Configuração da conexão PDO com MySQL/MariaDB
+│   ├── migrate.php           # Runner CLI de migrations incrementais (tbSchemaMigration)
 │   ├── schema.sql            # Estrutura completa das tabelas do sistema
 │   └── setup.php             # Script CLI para criar tabelas e o Administrador Global
 ├── docs/
 │   ├── atendimento/          # Documentação do módulo Atendimento
-│   ├── estoque/              # Documentação do módulo Estoque
+│   ├── estoque/              # Manual do Usuário e Documentação Técnica do Módulo Estoque (MD e PDF)
 │   ├── financeiro/           # Manual do Usuário e Documentação Técnica do Financeiro (MD e PDF)
 │   ├── geral/                # Manual do Usuário e Documentação Técnica do Módulo Geral (MD e PDF)
 │   ├── gestao-acolhidos/     # Manual do Usuário e Documentação Técnica de Gestão de Acolhidos (MD e PDF)
@@ -185,7 +213,7 @@ Sistema_Elo/
 ├── logs/                     # Arquivos mensais .log de auditoria no servidor (ignorado no Git)
 ├── pages/
 │   ├── atendimento/          # Módulo de Atendimento (em estruturação)
-│   ├── estoque/              # Módulo de Estoque (em estruturação)
+│   ├── estoque/              # Dashboard, cadastros contextuais, entradas/etiquetas, saídas FEFO, inventário, lista de reposição e relatórios gerenciais
 │   ├── financeiro/           # Dashboard, cadastros, movimentações, recibos e relatórios financeiros
 │   ├── geral/                # Dashboard, usuários, perfis, colaboradores/crachá, documentos, escala, agenda, livro de plantão, log de auditoria e relatórios
 │   ├── gestao-acolhidos/     # Dashboard, acolhidos/prontuário/documentos, estrutura física, acolhimentos/termos, mapa de leitos, visitas/saídas temporárias, etiquetas térmicas e relatórios

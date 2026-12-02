@@ -25,6 +25,9 @@ $podeVerAcolhidos = appCanAccess('gestao-acolhidos.cadastros/acolhidos', $usuari
     || appCanAccess('gestao-acolhidos.movimentacoes/acomodacoes-acolhidos', $usuarioAtual);
 $podeVerFinanceiro = appCanAccess('financeiro.dashboard-financeiro', $usuarioAtual)
     || appCanAccess('financeiro.movimentacoes/lancamentos-financeiros', $usuarioAtual);
+$podeVerEstoque = appModuleEnabled('estoque')
+    && (appCanAccess('estoque.dashboard-estoque', $usuarioAtual)
+        || appCanAccess('estoque.cadastros/itens-estoque', $usuarioAtual));
 $podeEditarInstituicao = appCanAccess('instituicao.informacoes', $usuarioAtual);
 
 $instituicao = $pdo->query(
@@ -244,6 +247,38 @@ if ($podeVerFinanceiro) {
     ];
 }
 
+$estoqueResumo = null;
+if ($podeVerEstoque) {
+    $estStats = $pdo->query(
+        'SELECT
+            COUNT(*) AS totalAtivos,
+            COALESCE(SUM(CASE WHEN quantidadeAtual <= 0 THEN 1 ELSE 0 END), 0) AS zerados,
+            COALESCE(SUM(CASE WHEN quantidadeAtual > 0 AND quantidadeMinima > 0 AND quantidadeAtual <= quantidadeMinima THEN 1 ELSE 0 END), 0) AS abaixoMinimo
+         FROM tbItemEstoque
+         WHERE ativo = 1'
+    )->fetch(PDO::FETCH_ASSOC) ?: ['totalAtivos' => 0, 'zerados' => 0, 'abaixoMinimo' => 0];
+    $lotesAlerta30 = (int) $pdo->query(
+        'SELECT COUNT(*)
+         FROM tbLoteEstoque
+         WHERE quantidadeAtual > 0
+           AND dataValidade IS NOT NULL
+           AND dataValidade <= DATE_ADD(CURDATE(), INTERVAL 30 DAY)'
+    )->fetchColumn();
+    $listasRepAbertas = (int) $pdo->query(
+        "SELECT COUNT(*) FROM tbListaReposicao WHERE statusLista IN ('Aberta', 'Em andamento')"
+    )->fetchColumn();
+    $totalAtEst = (int) $estStats['totalAtivos'];
+    $critEst = (int) $estStats['zerados'] + (int) $estStats['abaixoMinimo'];
+    $estoqueResumo = [
+        'totalAtivos' => $totalAtEst,
+        'zerados' => (int) $estStats['zerados'],
+        'abaixoMinimo' => (int) $estStats['abaixoMinimo'],
+        'lotesAlerta30' => $lotesAlerta30,
+        'listasAbertas' => $listasRepAbertas,
+        'saudePct' => $totalAtEst > 0 ? (int) round((($totalAtEst - $critEst) / $totalAtEst) * 100) : 100,
+    ];
+}
+
 $atalhos = [];
 $candidatosAtalhos = [
     ['key' => 'geral.movimentacoes/agenda-institucional', 'titulo' => 'Agenda Institucional', 'icone' => 'ph-calendar-dots', 'url' => $baseUrl . '/pages/geral/movimentacoes/agenda-institucional.php'],
@@ -251,6 +286,7 @@ $candidatosAtalhos = [
     ['key' => 'geral.movimentacoes/livro-plantao', 'titulo' => 'Livro de Plantão', 'icone' => 'ph-notebook', 'url' => $baseUrl . '/pages/geral/movimentacoes/livro-plantao.php'],
     ['key' => 'geral.cadastros/documentos-institucionais', 'titulo' => 'Documentos e Certidões', 'icone' => 'ph-files', 'url' => $baseUrl . '/pages/geral/cadastros/documentos-institucionais.php'],
     ['key' => 'geral.cadastros/colaboradores', 'titulo' => 'Colaboradores e Voluntários', 'icone' => 'ph-identification-badge', 'url' => $baseUrl . '/pages/geral/cadastros/colaboradores.php'],
+    ['key' => 'estoque.dashboard-estoque', 'titulo' => 'Dashboard de Estoque', 'icone' => 'ph-package', 'url' => $baseUrl . '/pages/estoque/dashboard-estoque.php'],
     ['key' => 'gestao-acolhidos.movimentacoes/acomodacoes-acolhidos', 'titulo' => 'Mapa de Acomodações', 'icone' => 'ph-bed', 'url' => $baseUrl . '/pages/gestao-acolhidos/movimentacoes/acomodacoes-acolhidos.php'],
     ['key' => 'gestao-acolhidos.movimentacoes/acolhimento', 'titulo' => 'Acolhimentos', 'icone' => 'ph-house-line', 'url' => $baseUrl . '/pages/gestao-acolhidos/movimentacoes/acolhimento.php'],
     ['key' => 'financeiro.dashboard-financeiro', 'titulo' => 'Dashboard Financeiro', 'icone' => 'ph-currency-circle-dollar', 'url' => $baseUrl . '/pages/financeiro/dashboard-financeiro.php'],
@@ -758,6 +794,50 @@ $acoesAuditoriaLabels = [
                                         </div>
                                     <?php endif; ?>
                                 </dl>
+                            </article>
+                        <?php endif; ?>
+
+                        <?php if ($estoqueResumo !== null): ?>
+                            <article class="rounded-2xl border p-5 shadow-sm <?php echo ($estoqueResumo['zerados'] > 0 || $estoqueResumo['lotesAlerta30'] > 0) ? 'border-amber-200 bg-amber-50/30' : 'border-slate-100 bg-white'; ?>">
+                                <div class="flex items-center justify-between gap-2">
+                                    <h2 class="flex items-center gap-1.5 font-bold text-slate-900">
+                                        <i class="ph ph-package text-lg text-elo-teal" aria-hidden="true"></i>
+                                        Estoque e Suprimentos
+                                    </h2>
+                                    <?php if (appCanAccess('estoque.dashboard-estoque', $usuarioAtual)): ?>
+                                        <a href="<?php echo appEscape(appTabUrl($baseUrl . '/pages/estoque/dashboard-estoque.php')); ?>"
+                                           class="text-xs font-semibold text-teal-700 hover:text-teal-900">Detalhes</a>
+                                    <?php endif; ?>
+                                </div>
+                                <div class="mt-3 flex items-end justify-between">
+                                    <div>
+                                        <p class="text-xs text-slate-500">Saúde do estoque</p>
+                                        <p class="mt-0.5 text-2xl font-bold tabular-nums text-slate-900"><?php echo $estoqueResumo['saudePct']; ?>%</p>
+                                    </div>
+                                    <span class="text-xs font-medium text-slate-500"><?php echo $estoqueResumo['totalAtivos']; ?> item(ns) ativo(s)</span>
+                                </div>
+                                <div class="mt-2.5 h-2 overflow-hidden rounded-full bg-slate-100">
+                                    <div class="h-full rounded-full <?php echo $estoqueResumo['saudePct'] >= 80 ? 'bg-emerald-500' : ($estoqueResumo['saudePct'] >= 50 ? 'bg-amber-500' : 'bg-rose-500'); ?>" style="width: <?php echo $estoqueResumo['saudePct']; ?>%"></div>
+                                </div>
+                                <div class="mt-3.5 grid grid-cols-3 gap-2 text-center text-xs">
+                                    <div class="rounded-lg bg-rose-50 p-2">
+                                        <p class="font-bold text-rose-800"><?php echo $estoqueResumo['zerados']; ?></p>
+                                        <p class="text-rose-700">Zerados</p>
+                                    </div>
+                                    <div class="rounded-lg bg-amber-50 p-2">
+                                        <p class="font-bold text-amber-800"><?php echo $estoqueResumo['abaixoMinimo']; ?></p>
+                                        <p class="text-amber-700">Abaixo mín.</p>
+                                    </div>
+                                    <div class="rounded-lg bg-orange-50 p-2">
+                                        <p class="font-bold text-orange-800"><?php echo $estoqueResumo['lotesAlerta30']; ?></p>
+                                        <p class="text-orange-700">Val. ≤ 30d</p>
+                                    </div>
+                                </div>
+                                <?php if ($estoqueResumo['listasAbertas'] > 0): ?>
+                                    <p class="mt-3 rounded-lg bg-indigo-50 px-3 py-1.5 text-xs font-medium text-indigo-800">
+                                        <?php echo $estoqueResumo['listasAbertas']; ?> lista(s) de reposição em aberto.
+                                    </p>
+                                <?php endif; ?>
                             </article>
                         <?php endif; ?>
 

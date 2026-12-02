@@ -163,6 +163,20 @@ function appPageCatalog(bool $onlyEnabled = true): array
     $pageNames = [
         // Atendimento
         'atendimento/dashboard-atendimento.php' => 'Dashboard de Atendimento',
+        // Estoque
+        'estoque/dashboard-estoque.php' => 'Dashboard de Estoque',
+        'estoque/cadastros/categoria-estoque.php' => 'Categorias de Estoque',
+        'estoque/cadastros/locais-estoque.php' => 'Locais de Armazenagem',
+        'estoque/cadastros/itens-estoque.php' => 'Itens e Suprimentos',
+        'estoque/movimentacoes/entradas-estoque.php' => 'Entradas de Materiais',
+        'estoque/movimentacoes/saidas-estoque.php' => 'Saídas e Requisições',
+        'estoque/movimentacoes/inventario-estoque.php' => 'Inventário / Balanço Físico',
+        'estoque/movimentacoes/lista-reposicao.php' => 'Lista de Reposição',
+        'estoque/relatorios/categoria-estoque.php' => 'Categorias de Estoque',
+        'estoque/relatorios/locais-estoque.php' => 'Locais de Armazenagem',
+        'estoque/relatorios/itens-estoque.php' => 'Posição Atual de Estoque',
+        'estoque/relatorios/movimentacoes-estoque.php' => 'Extrato de Movimentações / Kardex',
+        'estoque/relatorios/validades-lotes.php' => 'Controle de Validades e Lotes',
         // Financeiro
         'financeiro/dashboard-financeiro.php' => 'Dashboard Financeiro',
         'financeiro/cadastros/categoria-lancamentos.php' => 'Categorias de Lançamentos',

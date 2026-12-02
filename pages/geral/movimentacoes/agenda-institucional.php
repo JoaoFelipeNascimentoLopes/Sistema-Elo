@@ -57,6 +57,13 @@ $urlFotoColaborador = static function (?string $caminhoFoto, int $idColaborador)
         ? appTabUrl($baseUrl . '/auth/colaborador-foto.php?id=' . $idColaborador)
         : null;
 };
+$formatarAuditoria = static function ($id, $nome, $data): string {
+    if ($id === null || $nome === null || $data === null) {
+        return '—';
+    }
+    $ts = strtotime((string) $data);
+    return $ts === false ? '—' : (int) $id . ' - ' . $nome . ' - ' . date('d/m/Y H:i', $ts);
+};
 
 // Descobre se o usuário logado possui vínculo com algum colaborador
 $meuColabStmt = $pdo->prepare('SELECT idColaborador, nomeCompleto FROM tbColaborador WHERE idUsuario = :uid LIMIT 1');
@@ -64,13 +71,15 @@ $meuColabStmt->execute(['uid' => (int) $usuarioAtual['idUsuario']]);
 $meuColaborador = $meuColabStmt->fetch(PDO::FETCH_ASSOC) ?: null;
 $meuIdColaborador = $meuColaborador ? (int) $meuColaborador['idColaborador'] : 0;
 
-$carregarEventoCompleto = static function (int $idEvento) use ($pdo, $urlFotoColaborador, $iniciaisNome, $nomeCurto, $meuIdColaborador): ?array {
+$carregarEventoCompleto = static function (int $idEvento) use ($pdo, $urlFotoColaborador, $iniciaisNome, $nomeCurto, $meuIdColaborador, $formatarAuditoria): ?array {
     $st = $pdo->prepare(
         'SELECT e.idEvento, e.titulo, e.categoria, e.statusEvento, e.dataEvento, e.diaInteiro,
                 e.horaInicio, e.horaFim, e.localEvento, e.descricao,
-                u.nomeCompleto AS criadoPor
+                e.idUsuarioCriacao, e.criadoEm, e.idUsuarioAlteracao, e.atualizadoEm,
+                u.nomeCompleto AS criadoPor, ua.nomeCompleto AS alteradoPor
          FROM tbAgendaEvento e
          INNER JOIN tbUsuario u ON u.idUsuario = e.idUsuarioCriacao
+         LEFT JOIN tbUsuario ua ON ua.idUsuario = e.idUsuarioAlteracao
          WHERE e.idEvento = :id
          LIMIT 1'
     );
@@ -116,6 +125,8 @@ $carregarEventoCompleto = static function (int $idEvento) use ($pdo, $urlFotoCol
         'localEvento' => (string) ($row['localEvento'] ?? ''),
         'descricao' => (string) ($row['descricao'] ?? ''),
         'criadoPor' => (string) $row['criadoPor'],
+        'criadoPorAuditoria' => $formatarAuditoria($row['idUsuarioCriacao'], $row['criadoPor'], $row['criadoEm']),
+        'alteradoPorAuditoria' => $formatarAuditoria($row['idUsuarioAlteracao'], $row['alteradoPor'], $row['atualizadoEm']),
         'participantes' => $participantes,
         'participanteIds' => array_column($participantes, 'idColaborador'),
         'euEnvolvido' => $euEnvolvido,
@@ -409,9 +420,11 @@ while ($cursor <= $gradeFim) {
 $eventosStmt = $pdo->prepare(
     'SELECT e.idEvento, e.titulo, e.categoria, e.statusEvento, e.dataEvento, e.diaInteiro,
             e.horaInicio, e.horaFim, e.localEvento, e.descricao,
-            u.nomeCompleto AS criadoPor
+            e.idUsuarioCriacao, e.criadoEm, e.idUsuarioAlteracao, e.atualizadoEm,
+            u.nomeCompleto AS criadoPor, ua.nomeCompleto AS alteradoPor
      FROM tbAgendaEvento e
      INNER JOIN tbUsuario u ON u.idUsuario = e.idUsuarioCriacao
+     LEFT JOIN tbUsuario ua ON ua.idUsuario = e.idUsuarioAlteracao
      WHERE e.dataEvento BETWEEN :ini AND :fim
      ORDER BY e.dataEvento ASC, e.diaInteiro DESC, COALESCE(e.horaInicio, \'00:00:00\') ASC, e.idEvento ASC'
 );
@@ -465,6 +478,8 @@ foreach ($eventosRows as $r) {
         'localEvento' => (string) ($r['localEvento'] ?? ''),
         'descricao' => (string) ($r['descricao'] ?? ''),
         'criadoPor' => (string) $r['criadoPor'],
+        'criadoPorAuditoria' => $formatarAuditoria($r['idUsuarioCriacao'], $r['criadoPor'], $r['criadoEm']),
+        'alteradoPorAuditoria' => $formatarAuditoria($r['idUsuarioAlteracao'], $r['alteradoPor'], $r['atualizadoEm']),
         'participantes' => $parts,
         'participanteIds' => $partIds,
         'euEnvolvido' => $meuIdColaborador > 0 && in_array($meuIdColaborador, $partIds, true),
@@ -807,6 +822,15 @@ $diaInicialSelecionado = ($hojeIso >= $mesInicio->format('Y-m-d') && $hojeIso <=
 
                         <div id="gradeParticipantesModal" class="mt-2.5 grid max-h-48 gap-2 overflow-y-auto pr-1 sm:grid-cols-2"></div>
                     </div>
+
+                    <div class="grid gap-3 sm:grid-cols-2">
+                        <label class="text-xs font-medium text-slate-700">Criado por
+                            <input type="text" id="evCriadoPor" disabled class="mt-1 w-full cursor-not-allowed rounded-lg border border-slate-200 bg-slate-100 px-3 py-2 text-xs text-slate-600">
+                        </label>
+                        <label class="text-xs font-medium text-slate-700">Alterado por
+                            <input type="text" id="evAlteradoPor" disabled class="mt-1 w-full cursor-not-allowed rounded-lg border border-slate-200 bg-slate-100 px-3 py-2 text-xs text-slate-600">
+                        </label>
+                    </div>
                 </div>
 
                 <footer class="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-slate-50 px-5 py-3.5">
@@ -834,6 +858,7 @@ $diaInicialSelecionado = ($hojeIso >= $mesInicio->format('Y-m-d') && $hojeIso <=
     <script>
         (() => {
             const csrfToken = <?php echo json_encode(appCsrfToken(), JSON_THROW_ON_ERROR); ?>;
+            const usuarioAtualPadrao = <?php echo json_encode((int) $usuarioAtual['idUsuario'] . ' - ' . $usuarioAtual['nomeCompleto'], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR); ?>;
             const mesAtualPrefix = <?php echo json_encode($mesInicio->format('Y-m'), JSON_THROW_ON_ERROR); ?>;
             const hojeIso = <?php echo json_encode($hojeIso, JSON_THROW_ON_ERROR); ?>;
             const eventoAberturaId = <?php echo (int) $eventoAberturaId; ?>;
@@ -1187,6 +1212,8 @@ $diaInicialSelecionado = ($hojeIso >= $mesInicio->format('Y-m-d') && $hojeIso <=
             const evDiaInteiro = document.getElementById('evDiaInteiro');
             const evLocal = document.getElementById('evLocal');
             const evDesc = document.getElementById('evDescricao');
+            const evCriadoPor = document.getElementById('evCriadoPor');
+            const evAlteradoPor = document.getElementById('evAlteradoPor');
             const btnExcluirModal = document.getElementById('btnExcluirEventoModal');
             const buscaPart = document.getElementById('buscaParticipanteModal');
             const filtroVinc = document.getElementById('filtroVinculoModal');
@@ -1297,6 +1324,10 @@ $diaInicialSelecionado = ($hojeIso >= $mesInicio->format('Y-m-d') && $hojeIso <=
                 evHoraFim.value = isEdit ? ev.horaFim : '10:00';
                 evLocal.value = isEdit ? ev.localEvento : '';
                 evDesc.value = isEdit ? ev.descricao : '';
+                const agora = new Date();
+                const agoraFmt = `${String(agora.getDate()).padStart(2, '0')}/${String(agora.getMonth() + 1).padStart(2, '0')}/${agora.getFullYear()} ${String(agora.getHours()).padStart(2, '0')}:${String(agora.getMinutes()).padStart(2, '0')}`;
+                evCriadoPor.value = isEdit ? (ev.criadoPorAuditoria || '—') : `${usuarioAtualPadrao} - ${agoraFmt}`;
+                evAlteradoPor.value = isEdit ? (ev.alteradoPorAuditoria || '—') : '—';
                 selecionadosSet = new Set(isEdit ? ev.participanteIds : []);
                 buscaPart.value = '';
                 filtroVinc.value = '';

@@ -320,17 +320,49 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 $idEditarVisita = is_scalar($_GET['editar'] ?? null) ? filter_var($_GET['editar'], FILTER_VALIDATE_INT) : false;
 if (!$formVisitaEnviado && $idEditarVisita && $idEditarVisita > 0) {
-    $stmtEd = $pdo->prepare('SELECT * FROM tbVisitaAcolhido WHERE idVisita = :id LIMIT 1');
+    $stmtEd = $pdo->prepare(
+        'SELECT v.*, uc.nomeCompleto AS criadoPorNome, ua.nomeCompleto AS alteradoPorNome
+         FROM tbVisitaAcolhido v
+         INNER JOIN tbUsuario uc ON uc.idUsuario = v.idUsuarioCriacao
+         LEFT JOIN tbUsuario ua ON ua.idUsuario = v.idUsuarioAlteracao
+         WHERE v.idVisita = :id LIMIT 1'
+    );
     $stmtEd->execute(['id' => $idEditarVisita]);
     $visitaEdicao = $stmtEd->fetch(PDO::FETCH_ASSOC) ?: null;
 }
 
 $idEditarAut = is_scalar($_GET['editarAut'] ?? null) ? filter_var($_GET['editarAut'], FILTER_VALIDATE_INT) : false;
 if (!$formAutEnviado && $idEditarAut && $idEditarAut > 0) {
-    $stmtEdA = $pdo->prepare('SELECT * FROM tbVisitanteAutorizacao WHERE idAutorizacao = :id LIMIT 1');
+    $stmtEdA = $pdo->prepare(
+        'SELECT aut.*, uc.nomeCompleto AS criadoPorNome, ua.nomeCompleto AS alteradoPorNome
+         FROM tbVisitanteAutorizacao aut
+         INNER JOIN tbUsuario uc ON uc.idUsuario = aut.idUsuarioCriacao
+         LEFT JOIN tbUsuario ua ON ua.idUsuario = aut.idUsuarioAlteracao
+         WHERE aut.idAutorizacao = :id LIMIT 1'
+    );
     $stmtEdA->execute(['id' => $idEditarAut]);
     $autorizacaoEdicao = $stmtEdA->fetch(PDO::FETCH_ASSOC) ?: null;
 }
+
+$formatarAuditoria = static function ($id, $nome, $data): string {
+    if ($id === null || $nome === null || $data === null) {
+        return '—';
+    }
+    $ts = strtotime((string) $data);
+    return $ts === false ? '—' : (int) $id . ' - ' . $nome . ' - ' . date('d/m/Y H:i', $ts);
+};
+$visitaCriadoPor = !empty($visitaEdicao['idUsuarioCriacao'])
+    ? $formatarAuditoria($visitaEdicao['idUsuarioCriacao'], $visitaEdicao['criadoPorNome'] ?? null, $visitaEdicao['criadoEm'] ?? null)
+    : (int) $usuarioAtual['idUsuario'] . ' - ' . $usuarioAtual['nomeCompleto'] . ' - ' . date('d/m/Y H:i');
+$visitaAlteradoPor = !empty($visitaEdicao['idUsuarioAlteracao'])
+    ? $formatarAuditoria($visitaEdicao['idUsuarioAlteracao'], $visitaEdicao['alteradoPorNome'] ?? null, $visitaEdicao['atualizadoEm'] ?? null)
+    : '—';
+$autCriadoPor = !empty($autorizacaoEdicao['idUsuarioCriacao'])
+    ? $formatarAuditoria($autorizacaoEdicao['idUsuarioCriacao'], $autorizacaoEdicao['criadoPorNome'] ?? null, $autorizacaoEdicao['criadoEm'] ?? null)
+    : (int) $usuarioAtual['idUsuario'] . ' - ' . $usuarioAtual['nomeCompleto'] . ' - ' . date('d/m/Y H:i');
+$autAlteradoPor = !empty($autorizacaoEdicao['idUsuarioAlteracao'])
+    ? $formatarAuditoria($autorizacaoEdicao['idUsuarioAlteracao'], $autorizacaoEdicao['alteradoPorNome'] ?? null, $autorizacaoEdicao['atualizadoEm'] ?? null)
+    : '—';
 
 $acolhimentosAtivos = $pdo->query(
     'SELECT a.idAcolhimento, a.idAcolhido, a.dataEntrada, ac.nomeCompleto
@@ -473,16 +505,24 @@ $toastError = $erro;
                         <input type="hidden" name="acao" value="salvarVisita">
                         <input type="hidden" name="idVisita" value="<?php echo (int) ($visitaEdicao['idVisita'] ?? 0); ?>">
 
-                        <label class="text-sm font-medium text-gray-700 md:col-span-2">Acolhido (em acolhimento ativo) *
-                            <select name="idAcolhimento" id="selectAcolhimentoVisita" required class="mt-1 w-full rounded border border-gray-300 bg-white px-3 py-2">
-                                <option value="">Selecione o acolhido...</option>
-                                <?php foreach ($acolhimentosAtivos as $ac): ?>
-                                    <option value="<?php echo (int) $ac['idAcolhimento']; ?>" <?php echo (int) ($visitaEdicao['idAcolhimento'] ?? 0) === (int) $ac['idAcolhimento'] ? 'selected' : ''; ?>>
-                                        <?php echo appEscape($ac['nomeCompleto'] . ' (Acolhimento #' . (int) $ac['idAcolhimento'] . ')'); ?>
-                                    </option>
-                                <?php endforeach; ?>
-                            </select>
-                        </label>
+                        <?php
+                        $comboConfig = [
+                            'id' => 'pesquisaAcolhimentoVisita',
+                            'name' => 'idAcolhimento',
+                            'hiddenId' => 'selectAcolhimentoVisita',
+                            'wrapperClass' => 'md:col-span-2',
+                            'label' => 'Acolhido (em acolhimento ativo) *',
+                            'placeholder' => 'Pesquise ou selecione o acolhido...',
+                            'required' => true,
+                            'disabled' => !$acolhimentosAtivos,
+                            'value' => (string) ($visitaEdicao['idAcolhimento'] ?? ''),
+                            'options' => array_map(static fn (array $ac): array => [
+                                'value' => (int) $ac['idAcolhimento'],
+                                'label' => (string) $ac['nomeCompleto'],
+                            ], $acolhimentosAtivos),
+                        ];
+                        include __DIR__ . '/../../../components/searchable-combobox.php';
+                        ?>
                         <label class="text-sm font-medium text-gray-700">Situação da visita *
                             <select name="situacaoVisita" required class="mt-1 w-full rounded border border-gray-300 bg-white px-3 py-2">
                                 <?php foreach ($situacoesValidas as $sit): ?>
@@ -518,6 +558,14 @@ $toastError = $erro;
                         <label class="text-sm font-medium text-gray-700 md:col-span-2 lg:col-span-3">Observações da visita
                             <textarea name="observacoes" maxlength="500" rows="2" placeholder="Itens trazidos, comportamento, intercorrências ou motivo de recusa..." class="mt-1 w-full rounded border border-gray-300 px-3 py-2"><?php echo appEscape((string) ($visitaEdicao['observacoes'] ?? '')); ?></textarea>
                         </label>
+                        <div class="grid gap-4 md:col-span-2 md:grid-cols-2 lg:col-span-3">
+                            <label class="text-sm font-medium text-gray-700">Criado por
+                                <input type="text" value="<?php echo appEscape($visitaCriadoPor); ?>" disabled class="mt-1 w-full cursor-not-allowed rounded border border-gray-200 bg-gray-100 px-3 py-2 text-gray-600">
+                            </label>
+                            <label class="text-sm font-medium text-gray-700">Alterado por
+                                <input type="text" value="<?php echo appEscape($visitaAlteradoPor); ?>" disabled class="mt-1 w-full cursor-not-allowed rounded border border-gray-200 bg-gray-100 px-3 py-2 text-gray-600">
+                            </label>
+                        </div>
                         <div class="flex justify-end gap-2 md:col-span-2 lg:col-span-3">
                             <a href="<?php echo appEscape(appTabUrl($urlAtual . '#pesquisa')); ?>" class="rounded border border-gray-300 px-4 py-2 text-sm text-gray-700 hover:bg-gray-50">Cancelar</a>
                             <button type="submit" class="inline-flex items-center gap-2 rounded bg-elo-teal px-5 py-2 text-sm font-semibold text-white hover:bg-elo-green">
@@ -540,14 +588,21 @@ $toastError = $erro;
                             <input type="hidden" name="csrfToken" value="<?php echo appEscape(appCsrfToken()); ?>">
                             <input type="hidden" name="acao" value="salvarAutorizacao">
                             <input type="hidden" name="idAutorizacao" value="<?php echo (int) ($autorizacaoEdicao['idAutorizacao'] ?? 0); ?>">
-                            <label class="text-sm font-medium text-gray-700">Acolhido *
-                                <select name="idAcolhidoAut" required class="mt-1 w-full rounded border border-gray-300 bg-white px-3 py-2">
-                                    <option value="">Selecione...</option>
-                                    <?php foreach ($todosAcolhidos as $ac): ?>
-                                        <option value="<?php echo (int) $ac['idAcolhido']; ?>" <?php echo (int) ($autorizacaoEdicao['idAcolhido'] ?? 0) === (int) $ac['idAcolhido'] ? 'selected' : ''; ?>><?php echo appEscape((string) $ac['nomeCompleto']); ?></option>
-                                    <?php endforeach; ?>
-                                </select>
-                            </label>
+                            <?php
+                            $comboConfig = [
+                                'id' => 'pesquisaAcolhidoAut',
+                                'name' => 'idAcolhidoAut',
+                                'label' => 'Acolhido *',
+                                'placeholder' => 'Pesquise ou selecione o acolhido...',
+                                'required' => true,
+                                'value' => (string) ($autorizacaoEdicao['idAcolhido'] ?? ''),
+                                'options' => array_map(static fn (array $ac): array => [
+                                    'value' => (int) $ac['idAcolhido'],
+                                    'label' => (string) $ac['nomeCompleto'],
+                                ], $todosAcolhidos),
+                            ];
+                            include __DIR__ . '/../../../components/searchable-combobox.php';
+                            ?>
                             <label class="text-sm font-medium text-gray-700">Nome do visitante *
                                 <input name="nomeVisitanteAut" required maxlength="150" value="<?php echo appEscape((string) ($autorizacaoEdicao['nomeVisitante'] ?? '')); ?>" class="mt-1 w-full rounded border border-gray-300 px-3 py-2">
                             </label>
@@ -570,6 +625,14 @@ $toastError = $erro;
                             <label class="text-sm font-medium text-gray-700 md:col-span-2 lg:col-span-3">Motivo / decisão judicial / observação
                                 <input name="motivoObservacao" maxlength="500" placeholder="Ex.: Medida protetiva nº ... ou autorizado pela equipe técnica aos sábados" value="<?php echo appEscape((string) ($autorizacaoEdicao['motivoObservacao'] ?? '')); ?>" class="mt-1 w-full rounded border border-gray-300 px-3 py-2">
                             </label>
+                            <div class="grid gap-4 md:col-span-2 md:grid-cols-2 lg:col-span-3">
+                                <label class="text-sm font-medium text-gray-700">Criado por
+                                    <input type="text" value="<?php echo appEscape($autCriadoPor); ?>" disabled class="mt-1 w-full cursor-not-allowed rounded border border-gray-200 bg-gray-100 px-3 py-2 text-gray-600">
+                                </label>
+                                <label class="text-sm font-medium text-gray-700">Alterado por
+                                    <input type="text" value="<?php echo appEscape($autAlteradoPor); ?>" disabled class="mt-1 w-full cursor-not-allowed rounded border border-gray-200 bg-gray-100 px-3 py-2 text-gray-600">
+                                </label>
+                            </div>
                             <label class="inline-flex items-center gap-2 text-sm font-medium text-gray-700">
                                 <input type="checkbox" name="ativoAut" value="1" <?php echo !isset($autorizacaoEdicao['ativo']) || (int) $autorizacaoEdicao['ativo'] === 1 ? 'checked' : ''; ?> class="rounded border-gray-300 text-elo-teal">
                                 Regra ativa
@@ -743,6 +806,7 @@ $toastError = $erro;
     </div>
 
     <?php include __DIR__ . '/../../../components/toast.php'; ?>
+    <script src="<?php echo appEscape($baseUrl . '/assets/js/searchable-combobox.js?v=' . filemtime(__DIR__ . '/../../../assets/js/searchable-combobox.js')); ?>"></script>
     <script src="<?php echo appEscape($baseUrl . '/assets/js/app.js?v=' . appJavascriptVersion()); ?>"></script>
     <script>
         (() => {

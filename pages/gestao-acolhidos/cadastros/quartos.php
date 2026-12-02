@@ -174,12 +174,12 @@ $mensagens = ['criado' => 'Quarto cadastrado.', 'atualizado' => 'Quarto atualiza
                                 <span class="mt-1 flex"><input id="idBlocoPesquisa" type="search" data-searchable-input required autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="opcoes-bloco" value="<?php
                                     $blocoAtual = null;
                                     foreach ($blocos as $bloco) if ((string) $bloco['idBloco'] === (string) $dados['idBloco']) $blocoAtual = $bloco;
-                                    echo $blocoAtual ? appEscape($blocoAtual['nomeBloco']) : '';
+                                    echo $blocoAtual ? appEscape((int) $blocoAtual['idBloco'] . ' - ' . $blocoAtual['nomeBloco']) : '';
                                 ?>" placeholder="Pesquise ou selecione um bloco" <?php echo !$blocos ? 'disabled' : ''; ?> class="min-w-0 flex-1 rounded-l border border-r-0 border-gray-300 px-3 py-2 disabled:bg-gray-100">
                                     <button type="button" data-searchable-toggle aria-label="Mostrar blocos disponíveis" class="inline-flex h-10 w-10 items-center justify-center rounded-r border border-gray-300 bg-gray-50 text-gray-600 disabled:opacity-50" <?php echo !$blocos ? 'disabled' : ''; ?>><i class="ph ph-caret-down" aria-hidden="true"></i></button></span>
                                 <input type="hidden" name="idBloco" data-searchable-value value="<?php echo appEscape((string) $dados['idBloco']); ?>">
                                 <div id="opcoes-bloco" data-searchable-results role="listbox" class="absolute z-20 mt-1 hidden max-h-60 w-full overflow-y-auto rounded border border-gray-200 bg-white shadow-lg">
-                                    <?php foreach ($blocos as $bloco): ?><button type="button" role="option" data-searchable-option data-preserve-case data-value="<?php echo (int) $bloco['idBloco']; ?>" class="block w-full px-3 py-2 text-left text-sm hover:bg-elo-teal/10"><?php echo appEscape($bloco['nomeBloco']); ?></button><?php endforeach; ?>
+                                    <?php foreach ($blocos as $bloco): ?><button type="button" role="option" data-searchable-option data-preserve-case data-value="<?php echo (int) $bloco['idBloco']; ?>" class="block w-full px-3 py-2 text-left text-sm hover:bg-elo-teal/10"><?php echo appEscape((int) $bloco['idBloco'] . ' - ' . $bloco['nomeBloco']); ?></button><?php endforeach; ?>
                                 </div>
                                 <p data-searchable-message role="status" class="mt-1 text-xs text-gray-500">Abra a lista ou digite para filtrar.</p>
                             </div>

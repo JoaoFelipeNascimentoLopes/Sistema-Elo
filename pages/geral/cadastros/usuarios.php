@@ -346,21 +346,29 @@ $resultado = [
                             <p class="text-sm text-gray-500">Defina o perfil, o status e as regras de segurança da conta.</p>
                         </div>
                         <div class="grid gap-4 md:grid-cols-2">
-                            <label class="text-sm font-medium text-gray-700">Perfil de Acesso
-                                <select name="idPerfil" required class="mt-1 w-full rounded border border-gray-300 bg-white px-3 py-2">
-                                    <option value="">Selecione</option>
-                                    <?php foreach ($perfis as $perfil): ?>
-                                        <?php if ((int) $perfil['administradorGlobal'] === 1
-                                            && (($usuarioEdicao['login'] ?? '') !== 'admin-global' || !appIsPrimaryAdmin($usuarioAtual))) {
-                                            continue;
-                                        } ?>
-                                        <option value="<?php echo (int) $perfil['idPerfil']; ?>" <?php echo (int) ($usuarioEdicao['idPerfil'] ?? 0) === (int) $perfil['idPerfil'] ? 'selected' : ''; ?>>
-                                            <?php echo appEscape($perfil['idPerfil']); ?> -
-                                            <?php echo appEscape($perfil['nomePerfil']); ?>
-                                        </option>
-                                    <?php endforeach; ?>
-                                </select>
-                            </label>
+                            <?php
+                            $perfisComboOpcoes = [];
+                            foreach ($perfis as $perfil) {
+                                if ((int) $perfil['administradorGlobal'] === 1
+                                    && (($usuarioEdicao['login'] ?? '') !== 'admin-global' || !appIsPrimaryAdmin($usuarioAtual))) {
+                                    continue;
+                                }
+                                $perfisComboOpcoes[] = [
+                                    'value' => (int) $perfil['idPerfil'],
+                                    'label' => (int) $perfil['idPerfil'] . ' - ' . $perfil['nomePerfil'],
+                                ];
+                            }
+                            $comboConfig = [
+                                'id' => 'pesquisaPerfilUsuario',
+                                'name' => 'idPerfil',
+                                'label' => 'Perfil de Acesso *',
+                                'placeholder' => 'Pesquise ou selecione o perfil...',
+                                'required' => true,
+                                'value' => (string) ($usuarioEdicao['idPerfil'] ?? ''),
+                                'options' => $perfisComboOpcoes,
+                            ];
+                            include __DIR__ . '/../../../components/searchable-combobox.php';
+                            ?>
                             <label class="text-sm font-medium text-gray-700">Expiração da Sessão
                                 <select name="tempoExpiracaoSessao" required class="mt-1 w-full rounded border border-gray-300 bg-white px-3 py-2">
                                     <?php foreach ([30, 60, 90, 120, 150, 180] as $timeout): ?>
@@ -467,6 +475,7 @@ $resultado = [
         </main>
     </div>
     <?php $toastSuccess = $resultado; $toastError = $erro; include __DIR__ . '/../../../components/toast.php'; ?>
+    <script src="<?php echo appEscape(appBaseUrl() . '/assets/js/searchable-combobox.js?v=' . filemtime(__DIR__ . '/../../../assets/js/searchable-combobox.js')); ?>"></script>
     <script src="<?php echo appEscape(appBaseUrl() . '/assets/js/app.js?v=' . appJavascriptVersion()); ?>"></script>
 </body>
 </html>

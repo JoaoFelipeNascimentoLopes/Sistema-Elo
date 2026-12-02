@@ -16,6 +16,15 @@ foreach (array_filter(array_map('trim', explode(';', $schema))) as $statement) {
     $pdo->exec($statement);
 }
 
+// Registra como já aplicadas todas as migrations existentes no momento da instalação limpa
+$migrationFiles = glob(__DIR__ . DIRECTORY_SEPARATOR . 'migrations' . DIRECTORY_SEPARATOR . '*.sql') ?: [];
+if ($migrationFiles) {
+    $markMigration = $pdo->prepare('INSERT IGNORE INTO tbSchemaMigration (arquivo) VALUES (:arquivo)');
+    foreach ($migrationFiles as $migrationPath) {
+        $markMigration->execute(['arquivo' => basename($migrationPath)]);
+    }
+}
+
 $existingProfile = $pdo->query(
     "SELECT idPerfil FROM tbPerfilAcesso WHERE administradorGlobal = 1 LIMIT 1"
 )->fetchColumn();

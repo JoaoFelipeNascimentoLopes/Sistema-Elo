@@ -67,6 +67,13 @@ $nomeCurto = static function (string $nome): string {
     }
     return $partes[0] . ' ' . $partes[count($partes) - 1];
 };
+$formatarAuditoria = static function ($id, $nome, $data): string {
+    if ($id === null || $nome === null || $data === null) {
+        return '—';
+    }
+    $ts = strtotime((string) $data);
+    return $ts === false ? '—' : (int) $id . ' - ' . $nome . ' - ' . date('d/m/Y H:i', $ts);
+};
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     appValidateCsrf();
@@ -154,6 +161,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     'horaInicio' => $horaInicio !== null ? substr($horaInicio, 0, 5) : '',
                     'horaFim' => $horaFim !== null ? substr($horaFim, 0, 5) : '',
                     'observacoes' => $observacoes,
+                    'criadoPorAuditoria' => $formatarAuditoria($usuarioAtual['idUsuario'], $usuarioAtual['nomeCompleto'], date('Y-m-d H:i:s')),
+                    'alteradoPorAuditoria' => '—',
                 ],
             ], JSON_UNESCAPED_UNICODE);
             exit;
@@ -206,7 +215,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $usuarioAtual
             );
 
-            echo json_encode(['ok' => true], JSON_UNESCAPED_UNICODE);
+            echo json_encode([
+                'ok' => true,
+                'alteradoPorAuditoria' => $formatarAuditoria($usuarioAtual['idUsuario'], $usuarioAtual['nomeCompleto'], date('Y-m-d H:i:s')),
+            ], JSON_UNESCAPED_UNICODE);
             exit;
         }
 
@@ -267,7 +279,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $usuarioAtual
             );
 
-            echo json_encode(['ok' => true], JSON_UNESCAPED_UNICODE);
+            echo json_encode([
+                'ok' => true,
+                'alteradoPorAuditoria' => $formatarAuditoria($usuarioAtual['idUsuario'], $usuarioAtual['nomeCompleto'], date('Y-m-d H:i:s')),
+            ], JSON_UNESCAPED_UNICODE);
             exit;
         }
 
@@ -426,9 +441,13 @@ $colaboradoresAtivos = $pdo->query(
 $escalaStmt = $pdo->prepare(
     'SELECT e.idEscala, e.idColaborador, e.dataPlantao, e.turno, e.statusEscala,
             e.horaInicio, e.horaFim, e.observacoes,
+            e.idUsuarioCriacao, e.criadoEm, e.idUsuarioAlteracao, e.atualizadoEm,
+            uc.nomeCompleto AS criadoPor, ua.nomeCompleto AS alteradoPor,
             c.nomeCompleto, c.cargoFuncao, c.tipoVinculo, c.caminhoFoto, c.ativo AS colaboradorAtivo
      FROM tbEscalaPlantao e
      INNER JOIN tbColaborador c ON c.idColaborador = e.idColaborador
+     INNER JOIN tbUsuario uc ON uc.idUsuario = e.idUsuarioCriacao
+     LEFT JOIN tbUsuario ua ON ua.idUsuario = e.idUsuarioAlteracao
      WHERE e.dataPlantao BETWEEN :ini AND :fim
      ORDER BY e.dataPlantao, FIELD(e.turno, \'Manhã\', \'Tarde\', \'Noite\', \'Integral\'), c.nomeCompleto'
 );
@@ -438,7 +457,7 @@ $escalaStmt->execute([
 ]);
 $escalaRows = $escalaStmt->fetchAll(PDO::FETCH_ASSOC);
 
-$escalaPayload = array_map(static function (array $row) use ($urlFotoColaborador, $iniciaisNome, $nomeCurto): array {
+$escalaPayload = array_map(static function (array $row) use ($urlFotoColaborador, $iniciaisNome, $nomeCurto, $formatarAuditoria): array {
     return [
         'idEscala' => (int) $row['idEscala'],
         'idColaborador' => (int) $row['idColaborador'],
@@ -454,6 +473,8 @@ $escalaPayload = array_map(static function (array $row) use ($urlFotoColaborador
         'horaInicio' => !empty($row['horaInicio']) ? substr((string) $row['horaInicio'], 0, 5) : '',
         'horaFim' => !empty($row['horaFim']) ? substr((string) $row['horaFim'], 0, 5) : '',
         'observacoes' => (string) ($row['observacoes'] ?? ''),
+        'criadoPorAuditoria' => $formatarAuditoria($row['idUsuarioCriacao'], $row['criadoPor'], $row['criadoEm']),
+        'alteradoPorAuditoria' => $formatarAuditoria($row['idUsuarioAlteracao'], $row['alteradoPor'], $row['atualizadoEm']),
     ];
 }, $escalaRows);
 
@@ -849,16 +870,24 @@ $podeEmitirCracha = appCanAccess('geral.cadastros/colaboradores', $usuarioAtual)
                     </select>
                 </label>
             </div>
-            <label class="block text-xs font-medium text-slate-700">Colaborador / Voluntário *
-                <select name="idColaborador" id="alocarColaborador" required class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm">
-                    <option value="">Selecione...</option>
-                    <?php foreach ($colaboradoresPayload as $c): ?>
-                        <option value="<?php echo $c['idColaborador']; ?>">
-                            <?php echo appEscape($c['nomeCompleto'] . ' — ' . $c['cargoFuncao'] . ' (' . $c['turnoOriginal'] . ')'); ?>
-                        </option>
-                    <?php endforeach; ?>
-                </select>
-            </label>
+            <?php
+            $comboConfig = [
+                'id' => 'pesquisaAlocarColab',
+                'name' => 'idColaborador',
+                'hiddenId' => 'alocarColaborador',
+                'wrapperId' => 'comboAlocarColaborador',
+                'label' => 'Colaborador / Voluntário *',
+                'labelClass' => 'block text-xs font-medium text-slate-700',
+                'placeholder' => 'Pesquise ou selecione o colaborador...',
+                'required' => true,
+                'fixed' => true,
+                'options' => array_map(static fn (array $c): array => [
+                    'value' => (int) $c['idColaborador'],
+                    'label' => $c['nomeCompleto'] . ' — ' . $c['cargoFuncao'] . ' (' . $c['turnoOriginal'] . ')',
+                ], $colaboradoresPayload),
+            ];
+            include __DIR__ . '/../../../components/searchable-combobox.php';
+            ?>
             <div class="grid grid-cols-3 gap-3">
                 <label class="text-xs font-medium text-slate-700">Status
                     <select name="statusEscala" id="alocarStatus" class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-sm">
@@ -878,6 +907,14 @@ $podeEmitirCracha = appCanAccess('geral.cadastros/colaboradores', $usuarioAtual)
                 <input type="text" name="observacoes" id="alocarObs" maxlength="255" placeholder="Ex.: Cobertura 12x36, troca com fulano..."
                        class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
             </label>
+            <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <label class="text-xs font-medium text-slate-700">Criado por
+                    <input type="text" id="alocarCriadoPor" disabled class="mt-1 w-full cursor-not-allowed rounded-lg border border-slate-200 bg-slate-100 px-3 py-2 text-xs text-slate-600">
+                </label>
+                <label class="text-xs font-medium text-slate-700">Alterado por
+                    <input type="text" id="alocarAlteradoPor" value="—" disabled class="mt-1 w-full cursor-not-allowed rounded-lg border border-slate-200 bg-slate-100 px-3 py-2 text-xs text-slate-600">
+                </label>
+            </div>
             <div class="flex justify-end gap-2 pt-2">
                 <button type="button" data-close-dialog class="rounded-lg border border-slate-300 px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50">Cancelar</button>
                 <button type="submit" class="rounded-lg bg-elo-teal px-4 py-2 text-xs font-semibold text-white hover:bg-elo-green">Salvar na escala</button>
@@ -931,6 +968,14 @@ $podeEmitirCracha = appCanAccess('geral.cadastros/colaboradores', $usuarioAtual)
             <label class="block text-xs font-medium text-slate-700">Observação
                 <input type="text" name="observacoes" id="editarObs" maxlength="255" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
             </label>
+            <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <label class="text-xs font-medium text-slate-700">Criado por
+                    <input type="text" id="editarCriadoPor" disabled class="mt-1 w-full cursor-not-allowed rounded-lg border border-slate-200 bg-slate-100 px-3 py-2 text-xs text-slate-600">
+                </label>
+                <label class="text-xs font-medium text-slate-700">Alterado por
+                    <input type="text" id="editarAlteradoPor" disabled class="mt-1 w-full cursor-not-allowed rounded-lg border border-slate-200 bg-slate-100 px-3 py-2 text-xs text-slate-600">
+                </label>
+            </div>
             <div class="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
                 <div class="flex items-center gap-2">
                     <button type="button" id="btnRemoverEscala" class="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700 hover:bg-rose-100">
@@ -954,10 +999,12 @@ $podeEmitirCracha = appCanAccess('geral.cadastros/colaboradores', $usuarioAtual)
     <div id="escalaToast" role="status" aria-live="polite"
          class="no-print pointer-events-none fixed bottom-5 right-5 z-50 hidden max-w-sm rounded-xl px-4 py-3 text-xs font-medium text-white shadow-lg"></div>
 
+    <script src="<?php echo appEscape($baseUrl . '/assets/js/searchable-combobox.js?v=' . filemtime(__DIR__ . '/../../../assets/js/searchable-combobox.js')); ?>"></script>
     <script src="<?php echo appEscape($baseUrl . '/assets/js/app.js?v=' . appJavascriptVersion()); ?>"></script>
     <script>
         (() => {
             const csrfToken = <?php echo json_encode(appCsrfToken(), JSON_THROW_ON_ERROR); ?>;
+            const usuarioAtualPadrao = <?php echo json_encode((int) $usuarioAtual['idUsuario'] . ' - ' . $usuarioAtual['nomeCompleto'], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR); ?>;
             const visao = <?php echo json_encode($visao, JSON_THROW_ON_ERROR); ?>;
             const inicioSemana = <?php echo json_encode($periodoInicio->format('Y-m-d'), JSON_THROW_ON_ERROR); ?>;
             const urlCrachaBase = <?php echo json_encode($urlColaboradores, JSON_THROW_ON_ERROR); ?>;
@@ -1197,9 +1244,12 @@ $podeEmitirCracha = appCanAccess('geral.cadastros/colaboradores', $usuarioAtual)
                 if (idx < 0) return;
                 if (escalaItens[idx].dataPlantao === dataPlantao && escalaItens[idx].turno === turno) return;
                 try {
-                    await postAjax({ acao: 'mover', idEscala, dataPlantao, turno });
+                    const data = await postAjax({ acao: 'mover', idEscala, dataPlantao, turno });
                     escalaItens[idx].dataPlantao = dataPlantao;
                     escalaItens[idx].turno = turno;
+                    if (data.alteradoPorAuditoria) {
+                        escalaItens[idx].alteradoPorAuditoria = data.alteradoPorAuditoria;
+                    }
                     renderBoard();
                     showToast(`Plantão de ${escalaItens[idx].nomeCurto} movido para ${turno}.`);
                 } catch (err) {
@@ -1317,11 +1367,15 @@ $podeEmitirCracha = appCanAccess('geral.cadastros/colaboradores', $usuarioAtual)
                 btn.addEventListener('click', () => {
                     document.getElementById('alocarData').value = btn.dataset.date;
                     document.getElementById('alocarTurno').value = btn.dataset.turno;
-                    document.getElementById('alocarColaborador').value = '';
+                    document.getElementById('comboAlocarColaborador')?.setSearchableValue?.('', true);
                     document.getElementById('alocarStatus').value = 'Confirmado';
                     document.getElementById('alocarHoraInicio').value = '';
                     document.getElementById('alocarHoraFim').value = '';
                     document.getElementById('alocarObs').value = '';
+                    const agora = new Date();
+                    const agoraFmt = `${String(agora.getDate()).padStart(2, '0')}/${String(agora.getMonth() + 1).padStart(2, '0')}/${agora.getFullYear()} ${String(agora.getHours()).padStart(2, '0')}:${String(agora.getMinutes()).padStart(2, '0')}`;
+                    document.getElementById('alocarCriadoPor').value = `${usuarioAtualPadrao} - ${agoraFmt}`;
+                    document.getElementById('alocarAlteradoPor').value = '—';
                     modalAlocar.showModal();
                 });
             });
@@ -1358,6 +1412,8 @@ $podeEmitirCracha = appCanAccess('geral.cadastros/colaboradores', $usuarioAtual)
                 document.getElementById('editarHoraInicio').value = item.horaInicio || '';
                 document.getElementById('editarHoraFim').value = item.horaFim || '';
                 document.getElementById('editarObs').value = item.observacoes || '';
+                document.getElementById('editarCriadoPor').value = item.criadoPorAuditoria || '—';
+                document.getElementById('editarAlteradoPor').value = item.alteradoPorAuditoria || '—';
                 const crachaLink = document.getElementById('linkCrachaModal');
                 if (crachaLink) {
                     const tok = getTabToken();
@@ -1380,7 +1436,7 @@ $podeEmitirCracha = appCanAccess('geral.cadastros/colaboradores', $usuarioAtual)
                     observacoes: document.getElementById('editarObs').value.trim(),
                 };
                 try {
-                    await postAjax(payload);
+                    const data = await postAjax(payload);
                     Object.assign(editingItem, {
                         dataPlantao: payload.dataPlantao,
                         turno: payload.turno,
@@ -1388,6 +1444,7 @@ $podeEmitirCracha = appCanAccess('geral.cadastros/colaboradores', $usuarioAtual)
                         horaInicio: payload.horaInicio,
                         horaFim: payload.horaFim,
                         observacoes: payload.observacoes,
+                        ...(data.alteradoPorAuditoria ? { alteradoPorAuditoria: data.alteradoPorAuditoria } : {}),
                     });
                     renderBoard();
                     modalEditar.close();

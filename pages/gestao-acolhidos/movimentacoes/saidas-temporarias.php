@@ -207,10 +207,30 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 $idEditar = is_scalar($_GET['editar'] ?? null) ? filter_var($_GET['editar'], FILTER_VALIDATE_INT) : false;
 if (!$formEnviado && $idEditar && $idEditar > 0) {
-    $stmtEd = $pdo->prepare('SELECT * FROM tbSaidaTemporaria WHERE idSaidaTemporaria = :id LIMIT 1');
+    $stmtEd = $pdo->prepare(
+        'SELECT s.*, uc.nomeCompleto AS criadoPorNome, ua.nomeCompleto AS alteradoPorNome
+         FROM tbSaidaTemporaria s
+         INNER JOIN tbUsuario uc ON uc.idUsuario = s.idUsuarioCriacao
+         LEFT JOIN tbUsuario ua ON ua.idUsuario = s.idUsuarioAlteracao
+         WHERE s.idSaidaTemporaria = :id LIMIT 1'
+    );
     $stmtEd->execute(['id' => $idEditar]);
     $saidaEdicao = $stmtEd->fetch(PDO::FETCH_ASSOC) ?: null;
 }
+
+$formatarAuditoria = static function ($id, $nome, $data): string {
+    if ($id === null || $nome === null || $data === null) {
+        return '—';
+    }
+    $ts = strtotime((string) $data);
+    return $ts === false ? '—' : (int) $id . ' - ' . $nome . ' - ' . date('d/m/Y H:i', $ts);
+};
+$saidaCriadoPor = !empty($saidaEdicao['idUsuarioCriacao'])
+    ? $formatarAuditoria($saidaEdicao['idUsuarioCriacao'], $saidaEdicao['criadoPorNome'] ?? null, $saidaEdicao['criadoEm'] ?? null)
+    : (int) $usuarioAtual['idUsuario'] . ' - ' . $usuarioAtual['nomeCompleto'] . ' - ' . date('d/m/Y H:i');
+$saidaAlteradoPor = !empty($saidaEdicao['idUsuarioAlteracao'])
+    ? $formatarAuditoria($saidaEdicao['idUsuarioAlteracao'], $saidaEdicao['alteradoPorNome'] ?? null, $saidaEdicao['atualizadoEm'] ?? null)
+    : '—';
 
 $acolhimentosAtivos = $pdo->query(
     'SELECT a.idAcolhimento, a.idAcolhido, ac.nomeCompleto
@@ -323,16 +343,22 @@ $toastError = $erro;
                         <input type="hidden" name="acao" value="salvar">
                         <input type="hidden" name="idSaidaTemporaria" value="<?php echo (int) ($saidaEdicao['idSaidaTemporaria'] ?? 0); ?>">
 
-                        <label class="text-sm font-medium text-gray-700">Acolhido ativo *
-                            <select name="idAcolhimento" required class="mt-1 w-full rounded border border-gray-300 bg-white px-3 py-2">
-                                <option value="">Selecione...</option>
-                                <?php foreach ($acolhimentosAtivos as $ac): ?>
-                                    <option value="<?php echo (int) $ac['idAcolhimento']; ?>" <?php echo (int) ($saidaEdicao['idAcolhimento'] ?? 0) === (int) $ac['idAcolhimento'] ? 'selected' : ''; ?>>
-                                        <?php echo appEscape($ac['nomeCompleto'] . ' (#' . (int) $ac['idAcolhimento'] . ')'); ?>
-                                    </option>
-                                <?php endforeach; ?>
-                            </select>
-                        </label>
+                        <?php
+                        $comboConfig = [
+                            'id' => 'pesquisaAcolhimentoSaidaTemp',
+                            'name' => 'idAcolhimento',
+                            'label' => 'Acolhido ativo *',
+                            'placeholder' => 'Pesquise ou selecione o acolhido...',
+                            'required' => true,
+                            'disabled' => !$acolhimentosAtivos,
+                            'value' => (string) ($saidaEdicao['idAcolhimento'] ?? ''),
+                            'options' => array_map(static fn (array $ac): array => [
+                                'value' => (int) $ac['idAcolhimento'],
+                                'label' => (string) $ac['nomeCompleto'],
+                            ], $acolhimentosAtivos),
+                        ];
+                        include __DIR__ . '/../../../components/searchable-combobox.php';
+                        ?>
                         <label class="text-sm font-medium text-gray-700">Motivo da saída *
                             <select name="motivoSaida" required class="mt-1 w-full rounded border border-gray-300 bg-white px-3 py-2">
                                 <?php foreach ($motivosValidos as $m): ?>
@@ -369,6 +395,14 @@ $toastError = $erro;
                         <label class="text-sm font-medium text-gray-700 md:col-span-2 lg:col-span-3">Observações
                             <textarea name="observacoes" maxlength="500" rows="2" class="mt-1 w-full rounded border border-gray-300 px-3 py-2"><?php echo appEscape((string) ($saidaEdicao['observacoes'] ?? '')); ?></textarea>
                         </label>
+                        <div class="grid gap-4 md:col-span-2 md:grid-cols-2 lg:col-span-3">
+                            <label class="text-sm font-medium text-gray-700">Criado por
+                                <input type="text" value="<?php echo appEscape($saidaCriadoPor); ?>" disabled class="mt-1 w-full cursor-not-allowed rounded border border-gray-200 bg-gray-100 px-3 py-2 text-gray-600">
+                            </label>
+                            <label class="text-sm font-medium text-gray-700">Alterado por
+                                <input type="text" value="<?php echo appEscape($saidaAlteradoPor); ?>" disabled class="mt-1 w-full cursor-not-allowed rounded border border-gray-200 bg-gray-100 px-3 py-2 text-gray-600">
+                            </label>
+                        </div>
                         <div class="flex justify-end gap-2 md:col-span-2 lg:col-span-3">
                             <a href="<?php echo appEscape(appTabUrl($urlAtual . '#pesquisa')); ?>" class="rounded border border-gray-300 px-4 py-2 text-sm text-gray-700 hover:bg-gray-50">Cancelar</a>
                             <button type="submit" class="inline-flex items-center gap-2 rounded bg-elo-teal px-5 py-2 text-sm font-semibold text-white hover:bg-elo-green">
@@ -507,6 +541,7 @@ $toastError = $erro;
     </div>
 
     <?php include __DIR__ . '/../../../components/toast.php'; ?>
+    <script src="<?php echo appEscape($baseUrl . '/assets/js/searchable-combobox.js?v=' . filemtime(__DIR__ . '/../../../assets/js/searchable-combobox.js')); ?>"></script>
     <script src="<?php echo appEscape($baseUrl . '/assets/js/app.js?v=' . appJavascriptVersion()); ?>"></script>
     <script>
         (() => {
